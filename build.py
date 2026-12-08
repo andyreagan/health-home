@@ -321,7 +321,8 @@ def build() -> str:
     kpis, endurance, strength_cards, body, rec, lab_cards = [], [], [], [], [], []
 
     # Endurance ────────────────────────────────────────────────────────────
-    races = sorted(other["5k_times"], key=lambda r: r["date"])
+    all_races = sorted(other["races"], key=lambda r: r["date"])
+    races = [dict(r, race=r["name"]) for r in all_races if r["sport"] == "run" and r["category"] == "5k"]
     last_race = races[-1]
     race_txt = f'Last 5k race: {mmss(last_race["time_seconds"])}, {nice_date(last_race["date"])} ({escape(last_race["race"])}).'
     # A 5k race in the window is a measured 5k: it beats an estimate from the
@@ -466,14 +467,27 @@ def build() -> str:
         tests.append((e["date"], "Sweat test", f'{e["sweat_rate_l_per_h"]} L/h, sodium {e["sweat_sodium_mmol_per_l"]} mmol/L', e["source"]))
     for e in other["body_composition"]:
         tests.append((e["date"], "Body composition", f'{e["weight_lb"]} lb, lean {e["lean_body_mass_lb"]} lb, fat {e["body_fat_pct"]}%', e["source"]))
-    for e in races:
-        tests.append((e["date"], "5k race", mmss(e["time_seconds"]), e["race"]))
-    mar = min(other["marathon_times"], key=lambda e: e["time_seconds"])
-    h, rem = divmod(mar["time_seconds"], 3600)
-    tests.append((mar["date"], "Marathon best", f"{h}:{rem // 60:02d}:{rem % 60:02d}", mar["race"]))
     tests_rows = "\n".join(
         f"<tr><td>{d}</td><td>{escape(t)}</td><td>{escape(r)}</td><td>{escape(s)}</td></tr>"
         for d, t, r, s in sorted(tests, reverse=True))
+
+    def hms(s: int) -> str:
+        h, rem = divmod(int(s), 3600)
+        return f"{h}:{rem // 60:02d}:{rem % 60:02d}" if h else mmss(s)
+
+    def race_name(r: dict) -> str:
+        ids = r.get("strava_ids") or ([r["strava_id"]] if r.get("strava_id") else [])
+        return activity_link(ids[0], r["name"]) if len(ids) == 1 else escape(r["name"])
+
+    # Fastest result per comparable distance.
+    best_ids = {id(min(g, key=lambda r: r["time_seconds"])) for cat in ("5k", "8k", "10k", "half", "marathon")
+                if (g := [r for r in all_races if r["sport"] == "run" and r["category"] == cat])}
+    race_rows = "\n".join(
+        f'<tr><td>{r["date"]}</td><td>{race_name(r)}</td><td>{escape(r["sport"])}</td>'
+        f'<td>{r["distance_km"]:.1f} km</td><td>{hms(r["time_seconds"])}'
+        + (' <span class="badge good">best ' + escape(r["category"]) + '</span>' if id(r) in best_ids else "")
+        + f'</td><td>{escape(r.get("note", ""))}</td></tr>'
+        for r in reversed(all_races))
 
     # Sources ──────────────────────────────────────────────────────────────
     newest = lambda con, sql: con.execute(sql).fetchone()[0]  # noqa: E731
@@ -481,9 +495,9 @@ def build() -> str:
         ("Strava", "https://strava.andyreagan.com/", "Runs, rides, power", newest(strava, "SELECT max(date(start_date_local)) FROM activities")),
         ("WHOOP", "https://whoop.andyreagan.com/", "Resting HR, HRV, sleep, recovery", newest(whoop, "SELECT max(date) FROM daily")),
         ("Garmin", "https://garmin.andyreagan.com/", "Weight, steps", newest(garmin, "SELECT max(date) FROM daily")),
-        ("Bloodwork", "https://health.andyreagan.com/", f'{lab["n_draws"]} lab draws', latest["date"]),
-        ("Strength", "", "StrongLifts export + Strava workout notes", newest(lifts_db, "SELECT max(date) FROM workouts")),
-        ("Other", "", "VO₂max tests, sweat test, body composition, FTP history, races",
+        ("Bloodwork", "https://labs.andyreagan.com/", f'{lab["n_draws"]} lab draws', latest["date"]),
+        ("Strength", "https://strength.andyreagan.com/", "StrongLifts export + Strava workout notes", newest(lifts_db, "SELECT max(date) FROM workouts")),
+        ("Other", "https://github.com/andyreagan/health-other", "VO₂max tests, sweat test, body composition, FTP history, races",
          max(e["date"] for k in other for e in other[k])),
         ("Training", "https://training.andyreagan.com/", "Training log and plan", ""),
     ]
@@ -498,11 +512,12 @@ def build() -> str:
     body_html = (
         f'<div class="kpi-strip">{"".join(kpis)}</div>'
         + section("Endurance", link("https://strava.andyreagan.com/", "Strava") + " · " + link("https://training.andyreagan.com/", "Training"), grid(endurance))
-        + section("Strength", "strength-database", grid(strength_cards))
+        + section("Strength", link("https://strength.andyreagan.com/", "Progressions: what to lift next"), grid(strength_cards))
         + section("Body", link("https://garmin.andyreagan.com/", "Garmin"), grid(body))
         + section("Recovery", link("https://whoop.andyreagan.com/", "WHOOP"), grid(rec))
-        + section("Labs", link("https://health.andyreagan.com/", "Bloodwork"), lab_note + grid(lab_cards))
-        + section("Tests and races", "", f'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Test</th><th>Result</th><th>Where</th></tr></thead><tbody>{tests_rows}</tbody></table></div>')
+        + section("Labs", link("https://labs.andyreagan.com/", "Bloodwork"), lab_note + grid(lab_cards))
+        + section("Tests", "", f'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Test</th><th>Result</th><th>Where</th></tr></thead><tbody>{tests_rows}</tbody></table></div>')
+        + section("Races", f"{len(all_races)} results; times are Strava elapsed time, not chip time", f'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Race</th><th>Sport</th><th>GPS distance</th><th>Time</th><th>Note</th></tr></thead><tbody>{race_rows}</tbody></table></div>')
         + section("Sources", "", f'<div class="table-wrap"><table><thead><tr><th>Source</th><th>What</th><th>Newest record</th></tr></thead><tbody>{src_rows}</tbody></table></div>')
         + section("How the estimates are made", "", f'<ul class="methods">{methods}</ul>')
     )
@@ -514,6 +529,7 @@ PAGE = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ar-repo" content="health-home">
 <meta name="ar-generated" content="{generated}">
 <title>Andy's health and fitness</title>
 <link rel="stylesheet" href="ar.css">

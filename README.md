@@ -2,7 +2,7 @@
 
 One page of current numbers pulled from every health and fitness source:
 estimated 5k, FTP, VO2max, 1RMs, weight, resting HR, HRV, sleep, and the
-latest labs. Not deployed yet.
+latest labs. Live at [health.andyreagan.com](https://health.andyreagan.com) (GitHub Pages).
 
 Nothing is stored here. `build.py` reads each number from the repo that owns
 it and writes `index.html`.
@@ -40,7 +40,9 @@ the page prints those docstrings under "How the estimates are made".
 
 ## Not done
 
-- Not deployed, and not in the nightly `~/projects/maintain/update-health-data.sh` run.
-- `ar.css` / `ar.js` are copied from the bloodwork repo. The bar at the top
-  does not list this page or Strength yet.
+- `ar.css` / `ar.js` are copies; the same two files sit in the garmin, whoop,
+  strava, bloodwork and strength repos. The list of sites in the bar at the
+  top is `SITES` in `ar.js` and has to be changed in all six.
 - No nutrition source.
+
+Rebuilt and pushed every night by `~/projects/maintain/update-health-data.sh`.
