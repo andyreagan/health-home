@@ -14,17 +14,25 @@ How each is projected
             curve, and turned back into a time at each age.
   Deadlift  falls by a percentage per decade that grows with age (STRENGTH).
 
-The decline rates are round numbers of the size the literature reports for
-the general population, not fits to my data:
-  AEROBIC   after Fleg et al. 2005 (Baltimore Longitudinal Study of Aging):
-            a few percent per decade in the 30s, more than 20% per decade
-            from the 70s.
-  STRENGTH  little change to 40, roughly 10 to 15% per decade through the
-            50s and 60s, and 25 to 30% per decade after 70.
-The page has a control to scale them down, since people who keep training
-lose less, and a control to change today's level.  A change made today is
-carried forward in proportion: that is an assumption, and it only holds if
-the training that produced it continues.
+The decline rates are for the general population, taken from the papers in
+REFERENCES, not fit to my data:
+  AEROBIC   Fleg 2005 followed 810 adults for a median of 8 years: peak VO2
+            fell 3 to 6% per decade in the 20s and 30s and more than 20% per
+            decade from the 70s.  A secondary summary of the paper gives 8.3%
+            for men from 40 and 23.2% from 70.  The 50s and 60s here are
+            interpolated between those.
+  STRENGTH  Hughes 2001: knee extensor strength fell about 14% per decade in
+            adults followed from ages 46 to 78.  Goodpaster 2006: 3.4% a year
+            in men over 70, which is 29% per decade.  Nothing is cited for
+            the 30s and 40s; no loss and 5% are assumptions.
+People who keep training lose less.  Masters endurance athletes who hold
+their training volume lose about 5 to 6.5% of VO2max per decade (Rogers 1990;
+Burtscher 2022), roughly half the typical rate in midlife, and trained
+masters powerlifters lose about 0.3% a year on the deadlift (OpenPowerlifting
+analysis, 2025).
+The "rate of decline" control scales the typical rates for that.  A change
+made today is carried forward in proportion: that is an assumption, and it
+only holds if the training that produced it continues.
 """
 import json
 import sqlite3
@@ -39,8 +47,27 @@ HERE = Path(__file__).parent
 BIRTH_YEAR = 1989            # only the year is public; age is taken from 1 July
 
 # percent lost per decade, by the age the decade starts at
-AEROBIC = {30: 5, 40: 8, 50: 12, 60: 16, 70: 22, 80: 22, 90: 22}
-STRENGTH = {30: 0, 40: 5, 50: 10, 60: 15, 70: 25, 80: 30, 90: 30}
+AEROBIC = {30: 5, 40: 8, 50: 13, 60: 18, 70: 23, 80: 23, 90: 23}
+STRENGTH = {30: 0, 40: 5, 50: 14, 60: 14, 70: 29, 80: 29, 90: 29}
+
+REFERENCES = [
+    ("Fleg JL, et al. Accelerated longitudinal decline of aerobic capacity in healthy older adults. Circulation 2005;112:674-82.",
+     "https://doi.org/10.1161/CIRCULATIONAHA.105.545459"),
+    ("Rogers MA, et al. Decline in VO2max with aging in master athletes and sedentary men. J Appl Physiol 1990;68:2195-9.",
+     "https://profiles.wustl.edu/en/publications/decline-in-vo2-max-with-aging-in-master-athletes-and-sedentary-me/"),
+    ("Burtscher J, et al. The impact of training on the loss of cardiorespiratory fitness in aging masters endurance athletes. Int J Environ Res Public Health 2022;19:11050.",
+     "https://doi.org/10.3390/ijerph191711050"),
+    ("Tanaka H, Seals DR. Endurance exercise performance in Masters athletes: age-associated changes and underlying physiological mechanisms. J Physiol 2008;586:55-63.",
+     "https://pmc.ncbi.nlm.nih.gov/articles/PMC2375571"),
+    ("Hughes VA, et al. Longitudinal muscle strength changes in older adults: influence of muscle mass, physical activity, and health. J Gerontol A 2001;56:B209-17.",
+     "https://pubmed.ncbi.nlm.nih.gov/11320101/"),
+    ("Goodpaster BH, et al. The loss of skeletal muscle strength, mass, and quality in older adults: the Health, Aging and Body Composition Study. J Gerontol A 2006;61:1059-64.",
+     "https://pubmed.ncbi.nlm.nih.gov/17077199/"),
+    ("Analysis of OpenPowerlifting results in masters lifters (2025): about -0.33% a year on the deadlift in men.",
+     "https://hrcak.srce.hr/en/341126"),
+    ("Shephard RJ. Maximal oxygen intake and independence in old age. Br J Sports Med 2009;43:342-6.",
+     "https://bjsm.bmj.com/content/43/5/342"),
+]
 
 
 def age_on(d: str) -> float:
@@ -67,8 +94,8 @@ def data() -> dict:
              "source": f"Lab test, {vo2_lab[-1][0]}, 15-second average",
              "history": [[round(age_on(d), 2), v] for d, v in vo2_lab],
              "target": 18, "target_age": 90,
-             "target_note": "18 ml/kg/min is about what a brisk walk up a hill costs; figures of 15 to 18 are "
-                            "commonly given as the floor for living independently."},
+             "target_note": "Shephard 2009 puts the level below which men are likely to lose independence at "
+                            "about 18 ml/kg/min (15 for women)."},
             {"id": "ftp", "name": "FTP", "unit": "W", "curve": "aerobic", "now": round(ftp["best"]["ftp"]),
              "source": f'95% of best 20-minute power in the last {build.CURRENT_DAYS} days ({ftp["best"]["date"]})',
              "history": [[round(age_on(e["date"]), 2), e["value"]] for e in other["ftp_watts"]],
@@ -129,6 +156,8 @@ PAGE = """<!DOCTYPE html>
     <div id="charts"></div>
     <h2 class="section-heading">How the projections are made</h2>
     <div class="note">__METHODS__</div>
+    <h2 class="section-heading">References</h2>
+    <div class="note">__REFS__</div>
   </div>
 </div>
 <script>
@@ -253,14 +282,15 @@ def methods() -> str:
     if cur:
         paras.append(" ".join(cur))
     rates = lambda t: ", ".join(f"{a}s {p}%" for a, p in t.items() if a < 90)  # noqa: E731
-    paras.append(f"Per decade, aerobic: {rates(AEROBIC)}. Strength: {rates(STRENGTH)}. Ages 90 and up use the 80s rate.")
+    paras.append(f"Per decade, aerobic: {rates(AEROBIC)}. Strength: {rates(STRENGTH)}. Ages 90 and up use the 80s rate. I have not read the full text of these papers; the figures are from their abstracts and summaries.")
     return "".join(f"<p>{p}</p>" for p in paras)
 
 
 if __name__ == "__main__":
     d = data()
     html = (PAGE.replace("__DATA__", json.dumps(d)).replace("__GENERATED__", d["generated"])
-            .replace("__METHODS__", methods()))
+            .replace("__METHODS__", methods())
+            .replace("__REFS__", "".join(f'<p><a href="{u}">{c}</a></p>' for c, u in REFERENCES)))
     (HERE / "projections.html").write_text(html)
     print(f"wrote projections.html ({len(html):,} bytes)")
     for m in d["metrics"]:
