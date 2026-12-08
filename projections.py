@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Build projections.html: where the current numbers go by age 100.
+
+Four numbers are carried forward from today: VO2max, FTP, 5k time and
+deadlift 1RM.  The point is not the forecast.  It is to see how much a
+change made now is worth at 80 or 100, and what is needed now to be above a
+chosen level then (Peter Attia's backcasting).
+
+How each is projected
+  VO2max    falls by a percentage per decade that grows with age (AEROBIC).
+  FTP       the same curve: at constant weight, sustainable power moves with
+            VO2max.
+  5k        the Daniels VDOT that today's time implies is put on the same
+            curve, and turned back into a time at each age.
+  Deadlift  falls by a percentage per decade that grows with age (STRENGTH).
+
+The decline rates are round numbers of the size the literature reports for
+the general population, not fits to my data:
+  AEROBIC   after Fleg et al. 2005 (Baltimore Longitudinal Study of Aging):
+            a few percent per decade in the 30s, more than 20% per decade
+            from the 70s.
+  STRENGTH  little change to 40, roughly 10 to 15% per decade through the
+            50s and 60s, and 25 to 30% per decade after 70.
+The page has a control to scale them down, since people who keep training
+lose less, and a control to change today's level.  A change made today is
+carried forward in proportion: that is an assumption, and it only holds if
+the training that produced it continues.
+"""
+import json
+import sqlite3
+from datetime import date
+from pathlib import Path
+
+import yaml
+
+import build
+
+HERE = Path(__file__).parent
+BIRTH_YEAR = 1989            # only the year is public; age is taken from 1 July
+
+# percent lost per decade, by the age the decade starts at
+AEROBIC = {30: 5, 40: 8, 50: 12, 60: 16, 70: 22, 80: 22, 90: 22}
+STRENGTH = {30: 0, 40: 5, 50: 10, 60: 15, 70: 25, 80: 30, 90: 30}
+
+
+def age_on(d: str) -> float:
+    return (date.fromisoformat(d[:10]) - date(BIRTH_YEAR, 7, 1)).days / 365.25
+
+
+def data() -> dict:
+    strava, streams, lifts = (build.ro(p) for p in (build.STRAVA_DB, build.STREAMS_DB, build.STRENGTH_DB))
+    other = yaml.safe_load(build.OTHER_FILE.read_text())
+    today = date.today().isoformat()
+    run, ftp, st = build.running(strava), build.ftp_estimate(strava, streams), build.strength(lifts)
+
+    fives = [r for r in other["races"] if r["sport"] == "run" and r["category"] == "5k"]
+    recent = [r["time_seconds"] for r in fives if r["date"] >= build.ago(build.CURRENT_DAYS)]
+    five_k = min(recent + ([run["best"]["eq5k"]] if run["best"] else []))
+    vo2_lab = [(e["date"], e.get("value_15s", e["value"])) for e in other["vo2max"]]
+    dl = st["Deadlift"]
+    bw = st["bodyweight"][-1][1]
+    month = lambda m: [[round(age_on(k + "-15"), 2), round(v, 1)] for k, v in sorted(m.items())]  # noqa: E731
+    return {
+        "age": round(age_on(today), 2), "generated": today, "aerobic": AEROBIC, "strength": STRENGTH,
+        "metrics": [
+            {"id": "vo2", "name": "VO₂max", "unit": "ml/kg/min", "curve": "aerobic", "now": vo2_lab[-1][1],
+             "source": f"Lab test, {vo2_lab[-1][0]}, 15-second average",
+             "history": [[round(age_on(d), 2), v] for d, v in vo2_lab],
+             "target": 18, "target_age": 90,
+             "target_note": "18 ml/kg/min is about what a brisk walk up a hill costs; figures of 15 to 18 are "
+                            "commonly given as the floor for living independently."},
+            {"id": "ftp", "name": "FTP", "unit": "W", "curve": "aerobic", "now": round(ftp["best"]["ftp"]),
+             "source": f'95% of best 20-minute power in the last {build.CURRENT_DAYS} days ({ftp["best"]["date"]})',
+             "history": [[round(age_on(e["date"]), 2), e["value"]] for e in other["ftp_watts"]],
+             "target": 100, "target_age": 90, "target_note": "A placeholder."},
+            {"id": "5k", "name": "5k", "unit": "", "curve": "vdot", "now": round(five_k), "lower_is_better": True,
+             "source": "Best 5k race or equivalent in the last 90 days",
+             "history": [[round(age_on(r["date"]), 2), r["time_seconds"]] for r in fives],
+             "target": 2400, "target_age": 90, "target_note": "40:00, a placeholder."},
+            {"id": "dl", "name": "Deadlift 1RM", "unit": "lb", "curve": "strength", "now": dl["current"][1],
+             "source": f'Best estimated 1RM in the last {build.CURRENT_DAYS} days ({dl["current"][0]}); all-time {dl["best"][1]:.0f}',
+             "history": month(dl["monthly"]),
+             "target": round(bw), "target_age": 90, "target_note": f"Body weight ({bw:.0f} lb), a placeholder."},
+        ],
+    }
+
+
+PAGE = """<!DOCTYPE html>
+<html lang="en" data-site="home">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ar-repo" content="health-home">
+<meta name="ar-generated" content="__GENERATED__">
+<title>Andy's projections to age 100</title>
+<link rel="stylesheet" href="ar.css">
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script src="ar.js"></script>
+<style>
+  .section-heading { margin-top: 28px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 18px 28px; align-items: end; margin: 10px 0 4px; font-size: .85rem; }
+  .controls label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
+  .controls output { color: var(--text); font-weight: 600; }
+  .controls input[type=number] { width: 80px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; }
+  .proj { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+  @media (max-width: 900px) { .proj { grid-template-columns: 1fr; } }
+  .proj svg { width: 100%; height: 300px; display: block; }
+  .proj table { font-size: .82rem; }
+  .axis text { fill: var(--muted); font-size: 11px; } .axis path, .axis line { stroke: var(--axis); }
+  .gridline { stroke: var(--grid); }
+  .dim { color: var(--muted); }
+  .note { max-width: 860px; } .note p { margin: 0 0 8px; }
+</style>
+</head>
+<body class="no-sidebar">
+<div class="main">
+  <div class="topbar"><div><h1>Projections to age 100</h1>
+    <div class="subtitle">Today's numbers carried forward. <a href="index.html">Back to current numbers</a>. Generated __GENERATED__.</div></div></div>
+  <div class="content">
+    <div class="note"><p>Each chart starts from today's value and applies a typical rate of decline with age. Change
+    today's level or the rate of decline to see what it is worth later. The dashed line is the unchanged projection;
+    dots are my measured history.</p></div>
+    <div class="controls">
+      <label>Rate of decline, share of typical <output id="rate-out"></output>
+        <input type="range" id="rate" min="40" max="120" step="5" value="100"></label>
+      <label>Hold today's level until age <output id="hold-out"></output>
+        <input type="range" id="hold" min="37" max="70" step="1" value="37"></label>
+    </div>
+    <div id="charts"></div>
+    <h2 class="section-heading">How the projections are made</h2>
+    <div class="note">__METHODS__</div>
+  </div>
+</div>
+<script>
+const D = __DATA__;
+const AGES = d3.range(Math.floor(D.age), 101);
+const fmtTime = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
+// Daniels & Gilbert
+const vdot = s => { const t = s / 60, v = 5000 / t;
+  return (-4.60 + 0.182258 * v + 0.000104 * v * v) / (0.8 + 0.1894393 * Math.exp(-0.012778 * t) + 0.2989558 * Math.exp(-0.1932605 * t)); };
+const timeFor = target => { let lo = 600, hi = 14400;          // vdot falls as time rises
+  for (let i = 0; i < 50; i++) { const mid = (lo + hi) / 2; if (vdot(mid) > target) lo = mid; else hi = mid; } return (lo + hi) / 2; };
+
+// share of today's level left at each age
+function factor(table, rate, hold) {
+  let f = 1; const out = {};
+  for (const a of AGES) {
+    out[a] = f;
+    if (a + 1 > hold) {
+      const dec = Math.min(90, Math.max(30, Math.floor(a / 10) * 10));
+      f *= Math.pow(1 - table[dec] / 100 * rate, 0.1);
+    }
+  }
+  return out;
+}
+function project(m, boost, rate, hold) {
+  const f = factor(m.curve === 'strength' ? D.strength : D.aerobic, rate, hold);
+  if (m.curve === 'vdot') { const v0 = vdot(m.now) * (1 + boost); return AGES.map(a => [a, timeFor(v0 * f[a])]); }
+  return AGES.map(a => [a, m.now * (1 + boost) * f[a]]);
+}
+
+const root = d3.select('#charts');
+const state = {};
+for (const m of D.metrics) {
+  state[m.id] = {boost: 0, target: m.target, targetAge: m.target_age};
+  const fmt = m.id === '5k' ? fmtTime : v => d3.format('.3~g')(v);
+  const sec = root.append('div');
+  sec.append('h2').attr('class', 'section-heading').text(m.name);
+  sec.append('div').attr('class', 'dim').style('font-size', '.82rem')
+    .text(`Today: ${fmt(m.now)}${m.unit ? ' ' + m.unit : ''}. ${m.source}.`);
+  const c = sec.append('div').attr('class', 'controls');
+  const lb = c.append('label').html(`${m.id === '5k' ? 'Fitness' : 'Level'} today, change <output></output>`);
+  lb.append('input').attr('type', 'range').attr('min', -20).attr('max', 30).attr('step', 1).attr('value', 0)
+    .on('input', function () { state[m.id].boost = +this.value / 100; draw(); });
+  const lt = c.append('label').text(m.id === '5k' ? 'Target (seconds)' : 'Target');
+  lt.append('input').attr('type', 'number').attr('value', m.target)
+    .on('input', function () { state[m.id].target = +this.value; draw(); });
+  const la = c.append('label').text('at age');
+  la.append('input').attr('type', 'number').attr('value', m.target_age).attr('min', 40).attr('max', 100)
+    .on('input', function () { state[m.id].targetAge = +this.value; draw(); });
+  const row = sec.append('div').attr('class', 'proj');
+  m.svg = row.append('svg'); m.side = row.append('div'); m.out = lb.select('output'); m.fmt = fmt;
+  sec.append('div').attr('class', 'dim').style('font-size', '.8rem').text('Target: ' + m.target_note);
+}
+
+function draw() {
+  const rate = +d3.select('#rate').property('value') / 100, hold = +d3.select('#hold').property('value');
+  d3.select('#rate-out').text(Math.round(rate * 100) + '%');
+  d3.select('#hold-out').text(hold <= Math.floor(D.age) ? 'no hold' : hold);
+  for (const m of D.metrics) {
+    const s = state[m.id];
+    m.out.text((s.boost >= 0 ? '+' : '') + Math.round(s.boost * 100) + '%');
+    const base = project(m, 0, 1, 0), scen = project(m, s.boost, rate, hold);
+    const W = m.svg.node().clientWidth || 700, H = 300, mg = {t: 10, r: 14, b: 26, l: 48};
+    const hist = m.history.filter(h => h[0] >= 20);
+    const x = d3.scaleLinear([Math.min(d3.min(hist, h => h[0]) ?? D.age, D.age) - 0.5, 100], [mg.l, W - mg.r]);
+    const ys = [...base, ...scen, ...hist].map(p => p[1]).concat([s.target]);
+    const cap = m.id === '5k' ? Math.min(d3.max(ys), 3600) : d3.max(ys);
+    const y = d3.scaleLinear([m.lower_is_better ? cap * 1.03 : 0, m.lower_is_better ? d3.min(ys) * 0.95 : cap * 1.05], [H - mg.b, mg.t]).clamp(true);
+    const g = m.svg.attr('viewBox', `0 0 ${W} ${H}`).html('').append('g');
+    g.append('g').attr('class', 'axis').attr('transform', `translate(0,${H - mg.b})`).call(d3.axisBottom(x).ticks(8).tickFormat(d => d));
+    g.append('g').attr('class', 'axis').attr('transform', `translate(${mg.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat(m.fmt));
+    g.selectAll('.gridline').data(y.ticks(5)).join('line').attr('class', 'gridline').attr('x1', mg.l).attr('x2', W - mg.r).attr('y1', y).attr('y2', y);
+    const line = d3.line().x(p => x(p[0])).y(p => y(p[1]));
+    g.append('line').attr('x1', mg.l).attr('x2', W - mg.r).attr('y1', y(s.target)).attr('y2', y(s.target))
+      .attr('stroke', 'var(--warn)').attr('stroke-dasharray', '2 4');
+    g.append('line').attr('x1', x(s.targetAge)).attr('x2', x(s.targetAge)).attr('y1', mg.t).attr('y2', H - mg.b)
+      .attr('stroke', 'var(--warn)').attr('stroke-dasharray', '2 4');
+    g.append('path').attr('d', line(base)).attr('fill', 'none').attr('stroke', 'var(--gray)').attr('stroke-dasharray', '5 4').attr('stroke-width', 1.5);
+    g.append('path').attr('d', line(scen)).attr('fill', 'none').attr('stroke', 'var(--accent)').attr('stroke-width', 2);
+    g.selectAll('circle').data(hist).join('circle').attr('cx', h => x(h[0])).attr('cy', h => y(h[1])).attr('r', 2.5)
+      .attr('fill', 'var(--muted)').attr('opacity', .7);
+
+    // table, crossing age, and the level needed today
+    const at = (arr, a) => arr.find(p => p[0] === a)[1];
+    const better = (v, t) => m.lower_is_better ? v <= t : v >= t;
+    const cross = scen.find(p => !better(p[1], s.target));
+    const ta = Math.min(100, Math.max(AGES[0], Math.round(s.targetAge)));
+    let need;                                        // today's level that lands on the target at the target age
+    if (m.curve === 'vdot') {
+      const f = factor(D.aerobic, rate, hold)[ta]; need = timeFor(vdot(s.target) / f);
+    } else {
+      need = s.target / factor(m.curve === 'strength' ? D.strength : D.aerobic, rate, hold)[ta];
+    }
+    const rows = [50, 60, 70, 80, 90, 100].map(a =>
+      `<tr><td>${a}</td><td>${m.fmt(at(base, a))}</td><td>${m.fmt(at(scen, a))}</td></tr>`).join('');
+    m.side.html(
+      `<table><thead><tr><th>Age</th><th>Unchanged</th><th>Scenario</th></tr></thead><tbody>${rows}</tbody></table>` +
+      `<p style="font-size:.82rem;line-height:1.5;margin-top:10px">` +
+      (cross ? `Crosses ${m.fmt(s.target)} ${m.unit} at age <b>${cross[0]}</b>.` : `Stays ${m.lower_is_better ? 'under' : 'above'} ${m.fmt(s.target)} ${m.unit} to 100.`) +
+      `<br>To be at ${m.fmt(s.target)} at ${ta} with this rate of decline, today's level has to be <b>${m.fmt(need)} ${m.unit}</b> ` +
+      `(today: ${m.fmt(m.now)}).</p>`);
+  }
+}
+d3.selectAll('#rate, #hold').on('input', draw);
+window.addEventListener('resize', draw);
+draw();
+</script>
+</body>
+</html>
+"""
+
+
+def methods() -> str:
+    doc = __doc__.split("How each is projected", 1)[1]
+    paras, cur = [], []
+    for line in doc.splitlines():
+        if line.strip():
+            cur.append(line.strip())
+        elif cur:
+            paras.append(" ".join(cur))
+            cur = []
+    if cur:
+        paras.append(" ".join(cur))
+    rates = lambda t: ", ".join(f"{a}s {p}%" for a, p in t.items() if a < 90)  # noqa: E731
+    paras.append(f"Per decade, aerobic: {rates(AEROBIC)}. Strength: {rates(STRENGTH)}. Ages 90 and up use the 80s rate.")
+    return "".join(f"<p>{p}</p>" for p in paras)
+
+
+if __name__ == "__main__":
+    d = data()
+    html = (PAGE.replace("__DATA__", json.dumps(d)).replace("__GENERATED__", d["generated"])
+            .replace("__METHODS__", methods()))
+    (HERE / "projections.html").write_text(html)
+    print(f"wrote projections.html ({len(html):,} bytes)")
+    for m in d["metrics"]:
+        print(f'  {m["name"]}: {m["now"]} {m["unit"]}')

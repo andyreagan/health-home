@@ -459,6 +459,28 @@ def build() -> str:
                 f'{len(latest["measurements"])} markers. Out of range: {flagged}. {lab["n_draws"]} draws since 2013.</div>')
     kpis.append(kpi("Labs", f'{len(lab["flagged"])} flagged', f'of {len(latest["measurements"])}, {nice_date(latest["date"])}'))
 
+    # Longevity ──────────────────────────────────────────────────────────
+    bio = json.loads((BLOODWORK / "bioage.json").read_text())
+    bio_cards = []
+    for key, label in (("gam", "GAM Cox"), ("phenoage", "PhenoAge")):
+        m = bio["models"][key]
+        ci = m.get("ci")
+        rng = f' (95% interval {ci["bio_age"][0]:.1f} to {ci["bio_age"][1]:.1f})' if ci else ""
+        bio_cards.append(card(
+            f"Biological age, {label}", f'{m["bio_age"]:.1f}', "years",
+            f'Age {bio["age"]:.1f} at the {nice_date(bio["date"])} draw{rng}.',
+            [(h["date"], h[key]) for h in bio["history"] if key in h], dots=True))
+    g = bio["models"]["gam"]
+    bio_cards.append(card(
+        "Expected age at death", f'{g["death_age"]:.0f}', "",
+        f'GAM Cox hazard ratio {g["hr"]:.2f} applied to the US male life table '
+        f'(95% interval {g["ci"]["death_age"][0]:.0f} to {g["ci"]["death_age"][1]:.0f}). '
+        f'Average man the same age: {bio["average"]["death_age"]:.0f}.'))
+    bio_cards.append(card(
+        "Chance of reaching 100", f'{g["p100"]:.1%}', "",
+        f'Same basis. Reaching 90: {g["p90"]:.0%}. Average man: {bio["average"]["p100"]:.1%} and {bio["average"]["p90"]:.0%}.'))
+    kpis.append(kpi("Biological age", f'{g["bio_age"]:.1f}', f'GAM Cox, at age {bio["age"]:.1f}'))
+
     # One-off tests ────────────────────────────────────────────────────────
     tests = []
     for e in other["vo2max"]:
@@ -516,6 +538,8 @@ def build() -> str:
         + section("Body", link("https://garmin.andyreagan.com/", "Garmin"), grid(body))
         + section("Recovery", link("https://whoop.andyreagan.com/", "WHOOP"), grid(rec))
         + section("Labs", link("https://labs.andyreagan.com/", "Bloodwork"), lab_note + grid(lab_cards))
+        + section("Longevity", link("https://labs.andyreagan.com/bioage.html", "Biological age, by model") + " · "
+                  + link("projections.html", "Projections to age 100"), grid(bio_cards))
         + section("Tests", "", f'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Test</th><th>Result</th><th>Where</th></tr></thead><tbody>{tests_rows}</tbody></table></div>')
         + section("Races", f"{len(all_races)} results; times are Strava elapsed time, not chip time", f'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Race</th><th>Sport</th><th>GPS distance</th><th>Time</th><th>Note</th></tr></thead><tbody>{race_rows}</tbody></table></div>')
         + section("Sources", "", f'<div class="table-wrap"><table><thead><tr><th>Source</th><th>What</th><th>Newest record</th></tr></thead><tbody>{src_rows}</tbody></table></div>')

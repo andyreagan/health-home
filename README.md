@@ -38,6 +38,17 @@ the page prints those docstrings under "How the estimates are made".
   days.
 - **VO2max**: lab tests, plus Daniels VDOT of the estimated 5k.
 
+## Projections
+
+`projections.py` writes `projections.html`: VO2max, FTP, 5k and deadlift 1RM
+carried forward to age 100 with typical rates of decline, with controls for
+today's level, the rate of decline and a target to work back from. The rates
+are in the docstring and are round numbers from the literature, not fits to
+my data.
+
+The Longevity cards on the home page come from `bioage.json` in the bloodwork
+repo.
+
 ## Not done
 
 - `ar.css` / `ar.js` are copies; the same two files sit in the garmin, whoop,
