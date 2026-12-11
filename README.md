@@ -7,6 +7,22 @@ latest labs. Live at [health.andyreagan.com](https://health.andyreagan.com) (Git
 Nothing is stored here. `build.py` reads each number from the repo that owns
 it and writes `index.html`.
 
+Pages, linked from the sidebar (`shell.py`):
+
+| Page | Built by | What |
+|------|----------|------|
+| `index.html` | `build.py` | Current numbers |
+| `nutrition.html` | `nutrition.py` | Logged food by stretch, time of day, food against the following night's WHOOP readings, food against blood draws. Also writes `nutrition.json`, which the index reads. |
+| `correlations.html` | `generate_correlations.py` | Lab values against wearable, training, nutrition and life covariates |
+| `models.html` | `generate_models.py` | Leave-one-out models of each lab value: age, then age plus the best other predictor |
+| `projections.html` | `projections.py` | Current numbers carried forward to age 100 |
+
+Correlations and models moved here from the bloodwork repo on 2026-12-11, since
+they draw on every source. They still import `fitness_sources.py` and
+`ranges.py` from that repo. `nutrition_windows.py` gives them the average
+logged intake in the 90 days before each draw, used only when at least 5
+complete days were logged in that window (9 of 20 draws).
+
 | Source | Repo | Read for |
 |--------|------|----------|
 | Strava | `03-strava-database` (`strava.db`, `streams.db`) | runs, rides, 20-minute power |
@@ -14,12 +30,13 @@ it and writes `index.html`.
 | Garmin | `03-garmin-database` | weight, steps |
 | Labs | `03-bloodwork` (`bloodwork_data.yaml`, range logic) | latest draw, key markers |
 | Strength | `12-strength-database` (`strength.db`) | lifts, body weight |
+| Nutrition | `12-nutrition-database` (`nutrition.db`, private repo) | logged food: days, stretches, entry times |
 | Other | `12-health-other` (`other_data.yaml`) | VO2max tests, sweat test, body composition, FTP history, races |
 
 ## Build
 
 ```bash
-make        # uv run --no-project --with pyyaml python3 build.py
+make        # all five pages; uv supplies pyyaml and pandas
 ```
 
 `streams.db` is local-only in the strava repo, so the page can only be built

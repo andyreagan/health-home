@@ -28,6 +28,8 @@ from pathlib import Path
 
 import yaml
 
+import shell
+
 P = Path.home() / "projects/2026"
 STRAVA_DB = P / "03-strava-database/strava.db"
 STREAMS_DB = P / "03-strava-database/streams.db"
@@ -292,6 +294,26 @@ def activity_link(activity_id: int, text: str) -> str:
     return link(f"https://strava.andyreagan.com/viewer.html?id={activity_id}", text)
 
 
+def nutrition_section() -> str:
+    """Latest logged stretch of food, from nutrition.json (written by nutrition.py)."""
+    f = HERE / "nutrition.json"
+    if not f.exists():
+        return ""
+    n = json.loads(f.read_text())
+    when = f'{nice_date(n["start"])} to {nice_date(n["end"])}, {n["days_logged"]} days logged'
+    cards = [
+        card("Energy intake", f'{n["kcal"]:,}', "kcal/day", f"Mean of the latest logged stretch: {when}.",
+             [(p["start"], p["kcal"]) for p in n["periods"]], dots=True),
+        card("Protein", f'{n["protein_g"]}', "g/day", f'{n["protein_g_per_kg"]:.1f} g per kg of body weight.',
+             [(p["start"], p["protein_g"]) for p in n["periods"]], dots=True),
+        card("Carbs and fat", f'{n["carbs_g"]} / {n["fat_g"]}', "g/day",
+             f'{n["carbs_g"] * 4 / n["kcal"]:.0%} and {n["fat_g"] * 9 / n["kcal"]:.0%} of energy.'),
+        card("Alcohol", f'{n["alcohol_g"]:.0f}', "g/day", "A drink is about 14 g."),
+    ]
+    more = (link("nutrition.html", "Nutrition") + f' · {n["complete_days"]} complete logged days since 2021, in bursts')
+    return section("Nutrition", more, grid(cards))
+
+
 def monthly_series(m: dict) -> list[tuple[str, float]]:
     return [(f"{k}-01", v) for k, v in sorted(m.items())]
 
@@ -537,6 +559,7 @@ def build() -> str:
         + section("Strength", link("https://strength.andyreagan.com/", "Progressions: what to lift next"), grid(strength_cards))
         + section("Body", link("https://garmin.andyreagan.com/", "Garmin"), grid(body))
         + section("Recovery", link("https://whoop.andyreagan.com/", "WHOOP"), grid(rec))
+        + nutrition_section()
         + section("Labs", link("https://labs.andyreagan.com/", "Bloodwork"), lab_note + grid(lab_cards))
         + section("Longevity", link("https://labs.andyreagan.com/bioage.html", "Biological age, by model") + " · "
                   + link("projections.html", "Projections to age 100"), grid(bio_cards))
@@ -545,7 +568,8 @@ def build() -> str:
         + section("Sources", "", f'<div class="table-wrap"><table><thead><tr><th>Source</th><th>What</th><th>Newest record</th></tr></thead><tbody>{src_rows}</tbody></table></div>')
         + section("How the estimates are made", "", f'<ul class="methods">{methods}</ul>')
     )
-    return PAGE.format(generated=TODAY.isoformat(), body=body_html, charts=json.dumps(CHARTS))
+    return PAGE.format(generated=TODAY.isoformat(), body=body_html, charts=json.dumps(CHARTS),
+                       sidebar=shell.sidebar("index.html"))
 
 
 PAGE = """<!DOCTYPE html>
@@ -570,7 +594,9 @@ PAGE = """<!DOCTYPE html>
   table {{ max-width: 900px; }}
 </style>
 </head>
-<body class="no-sidebar">
+<body>
+
+{sidebar}
 <div class="main">
   <div class="topbar"><div><h1>Health and fitness</h1>
     <div class="subtitle">Current numbers from every source. Generated {generated}.</div></div></div>

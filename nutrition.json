@@ -1,0 +1,100 @@
+{
+ "start": "2026-12-04",
+ "end": "2026-12-10",
+ "days_logged": 7,
+ "kcal": 3863,
+ "protein_g": 154,
+ "carbs_g": 398,
+ "fat_g": 180,
+ "alcohol_g": 12.1,
+ "protein_g_per_kg": 1.8,
+ "complete_days": 195,
+ "periods": [
+  {
+   "start": "2022-05-25",
+   "kcal": 3877,
+   "protein_g": 150
+  },
+  {
+   "start": "2022-11-10",
+   "kcal": 3660,
+   "protein_g": 166
+  },
+  {
+   "start": "2024-03-06",
+   "kcal": 3134,
+   "protein_g": 144
+  },
+  {
+   "start": "2024-10-20",
+   "kcal": 2947,
+   "protein_g": 117
+  },
+  {
+   "start": "2025-10-18",
+   "kcal": 3409,
+   "protein_g": 135
+  },
+  {
+   "start": "2025-11-24",
+   "kcal": 3048,
+   "protein_g": 118
+  },
+  {
+   "start": "2026-02-10",
+   "kcal": 3067,
+   "protein_g": 130
+  },
+  {
+   "start": "2026-06-15",
+   "kcal": 3029,
+   "protein_g": 119
+  },
+  {
+   "start": "2026-12-04",
+   "kcal": 3863,
+   "protein_g": 154
+  }
+ ],
+ "nights": {
+  "clear": 13,
+  "tests": 45,
+  "top": [
+   {
+    "pred": "kcal_after_8pm",
+    "out": "rhr",
+    "n": 91,
+    "per_sd": 1.1
+   },
+   {
+    "pred": "fat_g",
+    "out": "rec",
+    "n": 190,
+    "per_sd": -6.14
+   },
+   {
+    "pred": "fat_g",
+    "out": "hrv",
+    "n": 190,
+    "per_sd": -3.15
+   },
+   {
+    "pred": "kcal_after_8pm",
+    "out": "hrv",
+    "n": 91,
+    "per_sd": -2.16
+   },
+   {
+    "pred": "fat_g",
+    "out": "rhr",
+    "n": 190,
+    "per_sd": 0.95
+   }
+  ]
+ },
+ "draws": {
+  "covered": 9,
+  "strong": 6,
+  "null_median": 5.0
+ }
+}

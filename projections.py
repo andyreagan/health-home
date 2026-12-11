@@ -139,10 +139,12 @@ PAGE = """<!DOCTYPE html>
   .note { max-width: 860px; } .note p { margin: 0 0 8px; }
 </style>
 </head>
-<body class="no-sidebar">
+<body>
+
+__SIDEBAR__
 <div class="main">
   <div class="topbar"><div><h1>Projections to age 100</h1>
-    <div class="subtitle">Today's numbers carried forward. <a href="index.html">Back to current numbers</a>. Generated __GENERATED__.</div></div></div>
+    <div class="subtitle">Today's numbers carried forward. Generated __GENERATED__.</div></div></div>
   <div class="content">
     <div class="note"><p>Each chart starts from today's value and applies a typical rate of decline with age. Change
     today's level or the rate of decline to see what it is worth later. The dashed line is the unchanged projection;
@@ -290,6 +292,7 @@ if __name__ == "__main__":
     d = data()
     html = (PAGE.replace("__DATA__", json.dumps(d)).replace("__GENERATED__", d["generated"])
             .replace("__METHODS__", methods())
+            .replace("__SIDEBAR__", build.shell.sidebar("projections.html"))
             .replace("__REFS__", "".join(f'<p><a href="{u}">{c}</a></p>' for c, u in REFERENCES)))
     (HERE / "projections.html").write_text(html)
     print(f"wrote projections.html ({len(html):,} bytes)")

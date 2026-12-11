@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en" data-site="home">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ar-repo" content="health-home">
+<meta name="ar-generated" content="2026-12-11">
+<title>Andy — Nutrition</title>
+<link rel="stylesheet" href="ar.css">
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script src="ar.js"></script>
+<style>
+  .section-heading { margin-top: 28px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+  .section-heading .more { font-weight: 400; font-size: .78rem; color: var(--muted); margin-left: 8px; }
+  .note { max-width: 860px; }
+  td.dim { color: var(--muted); }
+  td.clear { font-weight: 600; }
+  table { font-size: .82rem; }
+</style>
+</head>
+<body>
+
+<nav class="sidebar">
+  <div class="sidebar-logo">Andy's <span>Health</span></div>
+  <div class="nav-section">
+    <div class="nav-section-title">Pages</div>
+    <a class="nav-item" href="index.html"><span class="icon">🏠</span> Current numbers</a>
+    <a class="nav-item active" href="nutrition.html"><span class="icon">🍽</span> Nutrition</a>
+    <a class="nav-item" href="correlations.html"><span class="icon">🔬</span> Correlations</a>
+    <a class="nav-item" href="models.html"><span class="icon">📐</span> Models</a>
+    <a class="nav-item" href="projections.html"><span class="icon">📈</span> Projections</a>
+  </div>
+
+</nav>
+
+<div class="main">
+  <div class="topbar"><div>
+    <h1>Nutrition</h1>
+    <div class="subtitle">Food logs from Cronometer (2021 to 2025) and MacroFactor (from October 2025):
+      232 days with anything logged, 195 of them complete. Generated 2026-12-11.</div>
+  </div></div>
+  <div class="content">
+    <h2 class="section-heading">Latest logged stretch <span class="more">2026-12-04 to 2026-12-10, 7 days</span></h2>
+    <div class="kpi-strip"><div class="kpi-card"><div class="kpi-label">Energy</div><div class="kpi-value">3,863</div><div class="kpi-sub">kcal a day</div></div><div class="kpi-card"><div class="kpi-label">Protein</div><div class="kpi-value">154 g</div><div class="kpi-sub">1.8 g per kg</div></div><div class="kpi-card"><div class="kpi-label">Carbs</div><div class="kpi-value">398 g</div><div class="kpi-sub">41% of energy</div></div><div class="kpi-card"><div class="kpi-label">Fat</div><div class="kpi-value">180 g</div><div class="kpi-sub">42% of energy</div></div><div class="kpi-card"><div class="kpi-label">Alcohol</div><div class="kpi-value">12 g</div><div class="kpi-sub">a day; a drink is about 14 g</div></div></div>
+    <div class="note">Logging is in bursts, so a single day or week says little. A stretch is a run of complete days
+      with no gap longer than a week, and the numbers are the mean over the days logged in it. A day counts as complete
+      at 1,500 kcal or more.</div>
+
+    <h2 class="section-heading">Logged stretches</h2>
+    <div class="chart-area" id="periods"></div>
+    <div class="table-wrap"><table><thead><tr><th>From</th><th>To</th><th>Days logged</th><th>App</th><th>kcal</th>
+      <th>Protein g</th><th>Carbs g</th><th>Fat g</th><th>Fiber g</th><th>Alcohol g</th><th>First entry</th><th>Last entry</th>
+      </tr></thead><tbody><tr><td>2026-12-04</td><td>2026-12-10</td><td>7 of 7</td><td>macrofactor</td><td>3,863</td><td>154</td><td>398</td><td>180</td><td>24</td><td>12</td><td>8:32</td><td>20:45</td></tr><tr><td>2026-09-22</td><td>2026-09-24</td><td>3 of 3</td><td>macrofactor</td><td>2,915</td><td>163</td><td>291</td><td>129</td><td>27</td><td>0</td><td>8:31</td><td>19:20</td></tr><tr><td>2026-08-24</td><td>2026-08-27</td><td>4 of 4</td><td>macrofactor</td><td>3,404</td><td>154</td><td>332</td><td>168</td><td>25</td><td>5</td><td>7:35</td><td>20:40</td></tr><tr><td>2026-07-14</td><td>2026-07-16</td><td>3 of 3</td><td>macrofactor</td><td>4,042</td><td>147</td><td>403</td><td>194</td><td>28</td><td>19</td><td>8:28</td><td>20:46</td></tr><tr><td>2026-06-15</td><td>2026-06-30</td><td>15 of 16</td><td>macrofactor</td><td>3,029</td><td>119</td><td>319</td><td>137</td><td>20</td><td>11</td><td>9:21</td><td>20:58</td></tr><tr><td>2026-02-10</td><td>2026-03-23</td><td>33 of 42</td><td>macrofactor</td><td>3,067</td><td>130</td><td>329</td><td>132</td><td>27</td><td>10</td><td>9:03</td><td>20:32</td></tr><tr><td>2026-01-05</td><td>2026-01-07</td><td>3 of 3</td><td>macrofactor</td><td>3,518</td><td>170</td><td>291</td><td>191</td><td>16</td><td>0</td><td>10:08</td><td>21:52</td></tr><tr><td>2025-11-24</td><td>2025-12-04</td><td>7 of 11</td><td>macrofactor</td><td>3,048</td><td>118</td><td>300</td><td>155</td><td>20</td><td>0</td><td>8:34</td><td>18:15</td></tr><tr><td>2025-10-18</td><td>2025-10-25</td><td>8 of 8</td><td>macrofactor</td><td>3,409</td><td>135</td><td>360</td><td>147</td><td>23</td><td>24</td><td>9:03</td><td>21:22</td></tr><tr><td>2025-05-31</td><td>2025-06-02</td><td>3 of 3</td><td>cronometer</td><td>3,507</td><td>153</td><td>326</td><td>180</td><td>26</td><td>6</td><td></td><td></td></tr><tr><td>2024-10-20</td><td>2024-10-24</td><td>5 of 5</td><td>cronometer</td><td>2,947</td><td>117</td><td>340</td><td>125</td><td>31</td><td>0</td><td></td><td></td></tr><tr><td>2024-03-30</td><td>2024-04-01</td><td>3 of 3</td><td>cronometer</td><td>3,827</td><td>142</td><td>428</td><td>179</td><td>46</td><td>5</td><td></td><td></td></tr><tr><td>2024-03-06</td><td>2024-03-14</td><td>8 of 9</td><td>cronometer</td><td>3,134</td><td>144</td><td>343</td><td>123</td><td>30</td><td>14</td><td></td><td></td></tr><tr><td>2024-01-01</td><td>2024-01-08</td><td>4 of 8</td><td>cronometer</td><td>2,989</td><td>136</td><td>386</td><td>101</td><td>34</td><td>0</td><td></td><td></td></tr><tr><td>2023-01-01</td><td>2023-01-09</td><td>4 of 9</td><td>cronometer</td><td>3,145</td><td>132</td><td>373</td><td>125</td><td>23</td><td>0</td><td>9:27</td><td>19:36</td></tr><tr><td>2022-11-10</td><td>2022-12-01</td><td>21 of 22</td><td>cronometer</td><td>3,660</td><td>166</td><td>400</td><td>146</td><td>37</td><td>14</td><td>8:21</td><td>22:38</td></tr><tr><td>2022-08-15</td><td>2022-08-17</td><td>3 of 3</td><td>cronometer</td><td>3,441</td><td>179</td><td>384</td><td>132</td><td>40</td><td>7</td><td>7:53</td><td>23:11</td></tr><tr><td>2022-07-30</td><td>2022-08-01</td><td>3 of 3</td><td>cronometer</td><td>3,663</td><td>114</td><td>412</td><td>158</td><td>32</td><td>21</td><td>6:20</td><td>22:21</td></tr><tr><td>2022-05-25</td><td>2022-06-25</td><td>32 of 32</td><td>cronometer</td><td>3,877</td><td>150</td><td>443</td><td>144</td><td>35</td><td>38</td><td>9:39</td><td>22:42</td></tr></tbody></table></div>
+    <div class="note">Stretches of three or more logged days, newest first. Entry times exist for Cronometer between
+      May 2022 and February 2023 and for all of MacroFactor.</div>
+
+    <h2 class="section-heading">Time of day</h2>
+    <div class="chart-area" id="hours"></div>
+    <div class="note">Share of logged energy by hour, MacroFactor entries only (1,137 entries).
+      13% of energy is logged at 8pm or later. More than half the entries sit exactly on the hour, so this is
+      hour-level at best.</div>
+
+    <h2 class="section-heading">Intake against expenditure</h2>
+    <div class="note">On the 91 complete MacroFactor days, logged intake averaged 3,222 kcal and
+      MacroFactor's expenditure estimate averaged 3,294, a difference of -71 kcal a day.
+      Over the 419 days of the export, trend weight went from 194.4 to 188.6 lb
+      (-5.7). These do not have to agree: the logged days are 22% of the days, and
+      MacroFactor works its expenditure out from the same logs and weigh-ins.</div>
+
+    <h2 class="section-heading">Food and the night after</h2>
+    <div class="table-wrap"><table><thead><tr><th>Eaten that day</th><th>One SD is</th><th>Days</th><th>HRV (ms)</th><th>Resting HR (bpm)</th><th>Recovery (points)</th><th>Sleep (hours)</th><th>Sleep performance (points)</th></tr></thead>
+      <tbody><tr><td>Energy</td><td>822 kcal</td><td>190</td><td class="clear">-2.7 (-4.2 to -1.2)</td><td class="clear">+0.9 (+0.5 to +1.4)</td><td class="clear">-5 (-8 to -2)</td><td class="dim">-0.03 (-0.17 to +0.11)</td><td class="dim">-0 (-1 to +1)</td></tr><tr><td>Carbs</td><td>119 g</td><td>190</td><td class="dim">-1.5 (-3.0 to +0.1)</td><td class="clear">+0.6 (+0.1 to +1.1)</td><td class="dim">-3 (-5 to +0)</td><td class="dim">+0.01 (-0.12 to +0.16)</td><td class="dim">-0 (-1 to +1)</td></tr><tr><td>Protein</td><td>41 g</td><td>190</td><td class="dim">-0.6 (-2.0 to +0.6)</td><td class="dim">+0.2 (-0.2 to +0.7)</td><td class="dim">-2 (-5 to +0)</td><td class="dim">-0.02 (-0.16 to +0.11)</td><td class="dim">+0 (-1 to +1)</td></tr><tr><td>Fat</td><td>43 g</td><td>190</td><td class="clear">-3.2 (-4.7 to -1.9)</td><td class="clear">+1.0 (+0.5 to +1.4)</td><td class="clear">-6 (-9 to -3)</td><td class="dim">-0.09 (-0.22 to +0.04)</td><td class="dim">-0 (-1 to +1)</td></tr><tr><td>Alcohol</td><td>22 g</td><td>190</td><td class="dim">-0.8 (-2.1 to +0.5)</td><td class="dim">+0.3 (-0.2 to +0.8)</td><td class="dim">-2 (-4 to +1)</td><td class="dim">+0.12 (-0.01 to +0.23)</td><td class="dim">+1 (-0 to +2)</td></tr><tr><td>Caffeine</td><td>63 mg</td><td>190</td><td class="dim">-1.4 (-3.4 to +0.2)</td><td class="clear">+0.8 (+0.3 to +1.4)</td><td class="dim">-1 (-4 to +1)</td><td class="dim">-0.01 (-0.11 to +0.11)</td><td class="dim">-0 (-1 to +1)</td></tr><tr><td>Sodium</td><td>1,694 mg</td><td>190</td><td class="dim">-0.6 (-2.0 to +0.8)</td><td class="dim">+0.3 (-0.2 to +0.7)</td><td class="dim">-2 (-5 to +1)</td><td class="clear">-0.17 (-0.30 to -0.03)</td><td class="dim">-1 (-2 to +0)</td></tr><tr><td>Time of last entry</td><td>2.2 h</td><td>153</td><td class="dim">-0.0 (-1.6 to +1.5)</td><td class="clear">+0.5 (+0.0 to +1.2)</td><td class="dim">-2 (-5 to +0)</td><td class="dim">-0.10 (-0.21 to +0.02)</td><td class="dim">-1 (-1 to +0)</td></tr><tr><td>Energy after 8pm</td><td>435 kcal</td><td>91</td><td class="clear">-2.2 (-3.8 to -0.8)</td><td class="clear">+1.1 (+0.5 to +1.8)</td><td class="clear">-5 (-9 to -1)</td><td class="dim">-0.10 (-0.35 to +0.11)</td><td class="dim">+0 (-1 to +2)</td></tr></tbody></table></div>
+    <div class="note">Each cell is the change in WHOOP's reading for the following night per one standard deviation
+      more of the row, with a 95% interval; cells whose interval excludes zero are in bold.
+      The reading is taken as a deviation from the median of the 28 days before, and that day's strain
+      is held constant. 13 of 45 intervals exclude zero where about 2 would by chance.
+      <br>This is association on the days I chose to log. Energy, fat and carbs move together, so the rows are not
+      separate effects, and a big eating day differs from other days in more ways than food.</div>
+
+    <h2 class="section-heading">Food and blood draws</h2>
+    <div class="table-wrap"><table><thead><tr><th>Lab</th><th>Intake, 90 days before</th><th>Draws</th><th>r</th></tr></thead>
+      <tbody><tr><td>Hemoglobin</td><td>Energy intake (kcal/day)</td><td>7</td><td>+0.91</td></tr><tr><td>Hemoglobin</td><td>Fat (g/day)</td><td>7</td><td>+0.88</td></tr><tr><td>HbA1c</td><td>Saturated fat (g/day)</td><td>5</td><td>+0.84</td></tr><tr><td>HDL</td><td>Protein (g/day)</td><td>9</td><td>-0.84</td></tr><tr><td>HbA1c</td><td>Alcohol (g/day)</td><td>5</td><td>-0.74</td></tr><tr><td>HDL</td><td>Energy intake (kcal/day)</td><td>9</td><td>-0.71</td></tr><tr><td>Hemoglobin</td><td>Protein (g/day)</td><td>7</td><td>+0.68</td></tr><tr><td>HbA1c</td><td>Carbs (g/day)</td><td>5</td><td>-0.65</td></tr></tbody></table></div>
+    <div class="note">9 of 20 draws have at least 5 complete logged days in
+      the 90 days before them: 2022-09-30 (8), 2022-12-23 (22), 2023-01-03 (23), 2024-11-27 (7), 2025-06-05 (5), 2025-12-04 (15), 2026-04-15 (34), 2026-10-22 (8), 2026-11-19 (8). Across 80 lab and nutrient pairs, 6
+      have a correlation of 0.7 or stronger. Shuffling which intake goes with which draw gives a median of
+      5 such pairs and 6 or more in 37% of shuffles, so the table
+      above is what chance looks like at this sample size. The same intake averages are columns in
+      <a href="correlations.html">Correlations</a> and candidates in <a href="models.html">Models</a>.</div>
+
+    <h2 class="section-heading">Where this comes from</h2>
+    <div class="note">The exports and the code that turns them into a database are in the nutrition-database repo,
+      which is private. This page is built by
+      <a href="https://github.com/andyreagan/health-home/blob/main/nutrition.py">nutrition.py</a>.</div>
+  </div>
+</div>
+<script>
+const D = {"periods": {"labels": ["2022-05-25", "2022-07-30", "2022-08-15", "2022-11-10", "2023-01-01", "2024-01-01", "2024-03-06", "2024-03-30", "2024-10-20", "2025-05-31", "2025-10-18", "2025-11-24", "2026-01-05", "2026-02-10", "2026-06-15", "2026-07-14", "2026-08-24", "2026-09-22", "2026-12-04"], "kcal": [3877.0, 3663.0, 3441.0, 3660.0, 3145.0, 2989.0, 3134.0, 3827.0, 2947.0, 3507.0, 3409.0, 3048.0, 3518.0, 3067.0, 3029.0, 4042.0, 3404.0, 2915.0, 3863.0], "days": [32, 3, 3, 21, 4, 4, 8, 3, 5, 3, 8, 7, 3, 33, 15, 3, 4, 3, 7]}, "hours": [0.0011, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0081, 0.0522, 0.1166, 0.0245, 0.0162, 0.1695, 0.0772, 0.0422, 0.0297, 0.0238, 0.0908, 0.1486, 0.071, 0.0535, 0.034, 0.0237, 0.0174]};
+AR.barChart('#periods', {labels: D.periods.labels, values: D.periods.kcal, height: 220,
+  yFmt: v => d3.format(',')(v), xFmt: l => l.slice(0, 7),
+  tip: i => D.periods.labels[i] + ': ' + d3.format(',')(D.periods.kcal[i]) + ' kcal a day over ' + D.periods.days[i] + ' days'});
+AR.barChart('#hours', {labels: d3.range(24).map(String), values: D.hours, height: 200,
+  yFmt: v => Math.round(v * 100) + '%', tip: i => i + ':00, ' + (D.hours[i] * 100).toFixed(1) + '% of energy'});
+</script>
+</body>
+</html>
