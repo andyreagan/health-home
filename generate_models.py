@@ -34,6 +34,7 @@ most likely to add signal beyond the age trend.
 import json
 import math
 import os
+import random
 import re
 import sqlite3
 import sys
@@ -546,6 +547,79 @@ def build_vo2max_lookup(fitness, strava_db):
 # Core model building
 # ---------------------------------------------------------------------------
 
+N_PERM = 1000
+CHANCE_P = 0.10
+
+
+def select_predictor(bm_by_date, dates, cov_rows):
+    """The covariate with the largest |age-adjusted partial r| against the lab
+    value, among those known on at least 5 of `dates`."""
+    best, best_pr = None, 0.0
+    for ckey, clabel, csource in WEARABLE_COVARIATES:
+        w_dates = [d for d in dates if cov_rows[d].get(ckey) is not None]
+        if len(w_dates) < 5:
+            continue
+        wx = [cov_rows[d][ckey] for d in w_dates]
+        wy = [bm_by_date[d] for d in w_dates]
+        wa = [cov_rows[d]["age"] for d in w_dates]
+        pr = partial_r(wx, wy, wa)
+        if pr is not None and abs(pr) > abs(best_pr):
+            best_pr, best = pr, (ckey, clabel, csource, w_dates, wx, wy, wa)
+    return best, best_pr
+
+
+def selection_p(bm_by_date, dates, cov_rows, observed, rng):
+    """How often picking the best of all the covariates gives a partial r this
+    large when the lab value has nothing to do with any of them.
+
+    The lab values are rebuilt as the age-only fit plus its residuals
+    shuffled across draws, which keeps the age trend and every covariate's
+    own pattern of missing draws, and breaks only the link between them.
+    """
+    ages = [cov_rows[d]["age"] for d in dates]
+    ys = [bm_by_date[d] for d in dates]
+    fit = ols1(ages, ys)
+    if fit is None:
+        return None
+    fitted = [fit[0] + fit[1] * a for a in ages]
+    resid = [y - f for y, f in zip(ys, fitted)]
+    hits = 0
+    for _ in range(N_PERM):
+        r = resid[:]
+        rng.shuffle(r)
+        fake = {d: f + e for d, f, e in zip(dates, fitted, r)}
+        _, pr = select_predictor(fake, dates, cov_rows)
+        hits += abs(pr) >= abs(observed) - 1e-12
+    return (hits + 1) / (N_PERM + 1)
+
+
+def nested_loo(bm_by_date, dates, cov_rows):
+    """Leave-one-out R² with the predictor chosen again inside every fold.
+
+    The plain LOO R² for Model B picks the predictor using all the draws,
+    including the one being predicted, so it flatters the model.  Here each
+    held-out draw is predicted by a model that never saw it at any step.
+    When the chosen covariate is missing for the held-out draw, the fold
+    falls back to the age-only fit.
+    """
+    preds = []
+    for held in dates:
+        rest = [d for d in dates if d != held]
+        best, pr = select_predictor(bm_by_date, rest, cov_rows)
+        pred = None
+        if best and abs(pr) >= 0.3 and len(best[3]) >= 5 and cov_rows[held].get(best[0]) is not None:
+            fit = ols2(best[6], best[4], best[5])
+            if fit:
+                pred = fit[0] + fit[1] * cov_rows[held]["age"] + fit[2] * cov_rows[held][best[0]]
+        if pred is None:
+            fit = ols1([cov_rows[d]["age"] for d in rest], [bm_by_date[d] for d in rest])
+            if fit is None:
+                return None
+            pred = fit[0] + fit[1] * cov_rows[held]["age"]
+        preds.append(pred)
+    return r_squared([bm_by_date[d] for d in dates], preds)
+
+
 def build_models(measurements, ref_ranges, fitness,
                  whoop_windows, strava_windows, garmin_windows, nutrition_windows=None):
     nutrition_windows = nutrition_windows or {}
@@ -572,6 +646,7 @@ def build_models(measurements, ref_ranges, fitness,
     today_covs = get_current_wearable_values(WHOOP_DB, STRAVA_DB, GARMIN_DB, weight_lookup, vo2_lookup)
 
     models = []
+    rng = random.Random(1989)
 
     for bm in BIOMARKERS_TO_MODEL:
         data = measurements.get(bm)
@@ -599,19 +674,7 @@ def build_models(measurements, ref_ranges, fitness,
         loo_a  = loo_cv_1(ages, bm_y)
 
         # --- Find best wearable predictor (by partial r with age) ---
-        best_wearable = None
-        best_pr = 0.0
-        for ckey, clabel, csource in WEARABLE_COVARIATES:
-            w_dates = [d for d in age_dates if cov_rows[d].get(ckey) is not None]
-            if len(w_dates) < 5:
-                continue
-            wx = [cov_rows[d][ckey]  for d in w_dates]
-            wy = [bm_by_date[d]      for d in w_dates]
-            wa = [cov_rows[d]["age"] for d in w_dates]
-            pr = partial_r(wx, wy, wa)
-            if pr is not None and abs(pr) > abs(best_pr):
-                best_pr = pr
-                best_wearable = (ckey, clabel, csource, w_dates, wx, wy, wa)
+        best_wearable, best_pr = select_predictor(bm_by_date, age_dates, cov_rows)
 
         # --- Model B: age + best wearable ---
         model_b = None
@@ -639,7 +702,12 @@ def build_models(measurements, ref_ranges, fitness,
                     def sign_word(v):
                         return "increases" if v > 0 else "decreases"
 
+                    sel_p = selection_p(bm_by_date, age_dates, cov_rows, best_pr, rng)
+                    nested = nested_loo(bm_by_date, age_dates, cov_rows)
                     model_b = {
+                        "select_p":        round(sel_p, 3) if sel_p is not None else None,
+                        "chance":          sel_p is None or sel_p > CHANCE_P,
+                        "nested_loo_r2":   round(nested, 3) if nested is not None else None,
                         "predictor_key":   ckey,
                         "predictor_label": clabel,
                         "predictor_source": csource,
@@ -763,6 +831,12 @@ __SIDEBAR__
       estimate of predictive power. Where LOO R² is negative, the model predicts worse than the mean —
       treat it as noise. Max 2 predictors (age + 1 wearable) to avoid overfitting.
       Prediction intervals are ±1 LOO-MAE, not formal confidence intervals.
+      <br><strong>Picking the predictor is itself a fit.</strong> Model B takes the best of __N_COV__ candidates, and
+      with this few draws the best of that many is usually strong by luck. Two checks are shown for each Model B:
+      the leave-one-out R² with the predictor picked again inside every fold, and how often a pick this strong turns
+      up when the lab value is shuffled so that it relates to nothing but age. Where that chance is above
+      10%, the card is flagged and the next-draw prediction falls back to age only.
+      __N_REAL__ of __N_WITH_B__ picks pass, where about __N_EXPECT__ would if none were real.
     </div>
 
     <div class="kpi-strip">
@@ -887,6 +961,7 @@ DATA.models.forEach(m => {
     `<span class="badge">${sw(C_A)}Model A: age only · LOO-R²=${A.loo_r2 !== null ? A.loo_r2.toFixed(2) : '—'}</span>`,
     hasB ? `<span class="badge">${sw(C_B)}Model B: +${B.predictor_label} · LOO-R²=${B.loo_r2 !== null ? B.loo_r2.toFixed(2) : '—'}</span>` : '',
     (A.loo_r2 !== null && A.loo_r2 < 0 && (!hasB || B.loo_r2 < 0)) ? `<span class="badge warn">⚠ predictive power is noise</span>` : '',
+    (hasB && B.chance) ? `<span class="badge warn">⚠ predictor pick is no better than chance (p=${B.select_p !== null ? B.select_p.toFixed(2) : '—'})</span>` : '',
   ].filter(Boolean).join('');
 
   // Model A column
@@ -911,6 +986,8 @@ DATA.models.forEach(m => {
         ['In-sample R²',         B.r2_insample !== null ? B.r2_insample.toFixed(3) : '—'],
         ['LOO R²',               B.loo_r2 !== null ? B.loo_r2.toFixed(3) : '—'],
         ['LOO MAE',              B.loo_mae !== null ? `±${B.loo_mae.toFixed(2)} ${m.unit}` : '—'],
+        ['LOO R², predictor re-picked each fold', B.nested_loo_r2 !== null ? B.nested_loo_r2.toFixed(3) : '—'],
+        ['Chance of a pick this strong', B.select_p !== null ? B.select_p.toFixed(2) : '—'],
       ]) + r2Bar(B.loo_r2) + '</div>';
   } else {
     colB = `<div><div class="sub-title">Model B — no wearable predictor</div>
@@ -922,21 +999,22 @@ DATA.models.forEach(m => {
   }
 
   // Next draw prediction
-  const predVal = hasB ? B.pred_next : A.pred_next;
-  const predMae = hasB ? B.loo_mae  : A.loo_mae;
+  const useB = hasB && !B.chance;   // a pick that chance explains does not get to predict
+  const predVal = useB ? B.pred_next : A.pred_next;
+  const predMae = useB ? B.loo_mae  : A.loo_mae;
   let pred = '';
   if (predVal !== null && predVal !== undefined) {
     pred = `<div class="pred-box">
       <div class="sub-title">Next draw prediction (based on today's covariates)</div>
       <div class="pred-val" style="color:${refColor(predVal, m.ref)}">${predVal.toFixed(1)} <span>${m.unit}</span></div>
       ${predMae ? `<div class="pred-range">±${predMae.toFixed(2)} ${m.unit} (±1 LOO-MAE)</div>` : ''}
-      ${hasB && B.today_predictor !== null ? `
+      ${useB && B.today_predictor !== null ? `
         <div class="pred-note">
           Using: age ${DATA.today.age}, ${B.predictor_label} = ${B.today_predictor}
           (${B.predictor_source}).
           Higher ${B.predictor_label} ${B.wearable_sign_word} ${m.biomarker}
           (coeff ${B.b_wearable > 0 ? '+':''}${B.b_wearable.toFixed(4)}).
-        </div>` : `<div class="pred-note">Age-only prediction — no wearable data available today for this model.</div>`}
+        </div>` : `<div class="pred-note">Age-only prediction: ${hasB && B.chance ? 'the Model B predictor is no better than a chance pick' : 'no second predictor is available today for this model'}.</div>`}
     </div>`;
   }
 
@@ -1002,6 +1080,7 @@ def build_html(models, today_covs, ref_ranges):
                                "generated": today_str}, separators=(",", ":")).replace("</", "<\\/")
 
     n_with_b = sum(1 for m in models if m.get("model_b"))
+    n_real = sum(1 for m in models if m.get("model_b") and not m["model_b"]["chance"])
 
     nav = (
         '  <div class="nav-section">\n'
@@ -1022,6 +1101,9 @@ def build_html(models, today_covs, ref_ranges):
         .replace("__TODAY__", today_str)
         .replace("__N_MODELS__", str(len(models)))
         .replace("__N_WITH_B__", str(n_with_b))
+        .replace("__N_REAL__", str(n_real))
+        .replace("__N_EXPECT__", f"{CHANCE_P * n_with_b:.0f}")
+        .replace("__N_COV__", str(len(WEARABLE_COVARIATES)))
         .replace("__AGE__", str(today_age))
         .replace("__DATA__", data_json)
     )
@@ -1064,7 +1146,8 @@ def main():
     print(f"  {len(models)} models built · {n_b} with wearable predictor")
     for m in models:
         A = m["model_a"]; B = m.get("model_b")
-        loo_b_str = f"  B LOO-R²={B['loo_r2']:.2f}" if B and B.get("loo_r2") is not None else ""
+        loo_b_str = (f"  B LOO-R²={B['loo_r2']:.2f}  nested={B['nested_loo_r2']}  p={B['select_p']}  {B['predictor_key']}"
+                     if B and B.get("loo_r2") is not None else "")
         a_r2_str = f"{A['loo_r2']:.2f}" if A['loo_r2'] is not None else "—"
         print(f"  {m['biomarker']:20s}  n={m['n']:2d}  A LOO-R²={a_r2_str}{loo_b_str}")
 

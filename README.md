@@ -12,9 +12,9 @@ Pages, linked from the sidebar (`shell.py`):
 | Page | Built by | What |
 |------|----------|------|
 | `index.html` | `build.py` | Current numbers |
-| `nutrition.html` | `nutrition.py` | Logged food by stretch, time of day, food against the following night's WHOOP readings, food against blood draws. Also writes `nutrition.json`, which the index reads. |
+| `nutrition.html` | `nutrition.py` | Logged food by stretch, time of day, the effect of a high day on the following night's WHOOP readings (n-of-1 g-formula after Daza, arXiv:1901.03423 and 2208.00739, with a block bootstrap over logged stretches), food against blood draws. Also writes `nutrition.json`, which the index reads. |
 | `correlations.html` | `generate_correlations.py` | Lab values against wearable, training, nutrition and life covariates |
-| `models.html` | `generate_models.py` | Leave-one-out models of each lab value: age, then age plus the best other predictor |
+| `models.html` | `generate_models.py` | Leave-one-out models of each lab value: age, then age plus the best other predictor. Each pick is checked with a permutation test of the selection step and with leave-one-out that re-picks the predictor in every fold; picks that chance explains are flagged and not used to predict. |
 | `projections.html` | `projections.py` | Current numbers carried forward to age 100 |
 
 Correlations and models moved here from the bloodwork repo on 2026-12-11, since

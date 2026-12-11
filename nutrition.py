@@ -5,9 +5,9 @@ Food logging is in bursts (about 195 complete days across 2021-2026), so the
 page reads it three ways, each matched to what the data can support:
 
   periods    what each logged stretch averaged
-  nights     day-level: what was eaten on day D against WHOOP's reading for
-             the night that followed, as a deviation from the 28 days before,
-             with that day's strain held constant.  About 190 day-night pairs.
+  nights     day-level: the effect of a high day of each kind on WHOOP's
+             reading for the night that followed, by the n-of-1 g-formula
+             approach of Daza (arXiv:1901.03423).  About 190 day-night pairs.
   draws      draw-level: intake averaged over the 90 days before a blood draw
              against the lab values.  Nine draws at most, so this is weak, and
              a permutation test says how many strong correlations chance
@@ -35,12 +35,16 @@ HERE = Path(__file__).parent
 TODAY = date.today()
 LB_PER_KG = 2.20462
 
-PREDICTORS = [("kcal", "Energy", "kcal"), ("carbs_g", "Carbs", "g"), ("protein_g", "Protein", "g"),
-              ("fat_g", "Fat", "g"), ("alcohol_g", "Alcohol", "g"), ("caffeine_mg", "Caffeine", "mg"),
-              ("sodium_mg", "Sodium", "mg"), ("last_hour", "Time of last entry", "h"),
-              ("kcal_after_8pm", "Energy after 8pm", "kcal")]
+# (key, label, column in days, how a day counts as "high")
+EXPOSURES = [("kcal", "High-energy day", "kcal", "median"), ("fat", "High-fat day", "fat_g", "median"),
+             ("carbs", "High-carb day", "carbs_g", "median"), ("protein", "High-protein day", "protein_g", "median"),
+             ("alcohol", "A drink or more", "alcohol_g", 14.0),
+             # no caffeine row: coffee is rarely logged (median day has 1 mg), so the split would be noise
+             ("late_kcal", "More energy after 8pm", "kcal_after_8pm", "median"),
+             ("late_entry", "Later last entry", "last_hour", "median")]
 OUTCOMES = [("hrv", "HRV (ms)", 1), ("rhr", "Resting HR (bpm)", 1), ("rec", "Recovery (points)", 0),
-            ("sleep_h", "Sleep (hours)", 2), ("perf", "Sleep performance (points)", 0)]
+            ("sleep_h", "Sleep (hours)", 2)]
+GAP_DAYS = 7
 BASELINE_DAYS = 28
 N_BOOT = 2000
 N_PERM = 2000
@@ -50,42 +54,72 @@ def ro(path: Path) -> sqlite3.Connection:
     return sqlite3.connect(f"file:{path}?mode=ro", uri=True)
 
 
-def partial_slope(x, y, z) -> tuple[float, float]:
-    """Correlation and slope of y on x, with z regressed out of both."""
-    rx = x - np.polyval(np.polyfit(z, x, 1), z)
-    ry = y - np.polyval(np.polyfit(z, y, 1), z)
-    return float(np.corrcoef(rx, ry)[0, 1]), float(np.polyfit(rx, ry, 1)[0])
+def apte(X: np.ndarray, y: np.ndarray) -> float:
+    """Average period treatment effect by the g-formula: fit the outcome
+    model, predict every day once as a high day and once as a low day, and
+    average the difference.  X columns: exposure, this morning's reading,
+    strain, weekend."""
+    x, y0 = X[:, 0], X[:, 1]
+    A = np.column_stack([np.ones(len(y)), x, y0, x * y0, X[:, 2], X[:, 3]])
+    b = np.linalg.lstsq(A, y, rcond=None)[0]
+    return float(b[1] + b[3] * y0.mean())
 
 
 def nights(days: pd.DataFrame) -> pd.DataFrame:
-    """Each predictor against each outcome for the following night.
+    """What a high day of each exposure does to the following night.
+
+    This follows Daza's n-of-1 framing (arXiv:1901.03423, arXiv:2208.00739):
+    one person's days are the population, the exposure is split into high and
+    low, and the effect is the average difference in outcome between a high
+    day and a low day (the average period treatment effect), estimated from
+    an outcome model that carries the things that drive both.
 
     WHOOP's row for a date holds the sleep that ended that morning and the
     recovery scored from it, so food on day D is paired with the row for D+1.
-    The outcome is that reading minus the median of the 28 days before it,
-    which takes out the slow drift across years.  Strain on day D is held
-    constant.  The interval is a bootstrap over day-night pairs.
+    Readings are deviations from the median of the 28 days before, which
+    takes out drift across years.
+
+    The outcome model is the paper's ARCO form without the lagged exposure:
+        next = b0 + b1 high + b2 today + b3 high*today + b4 strain + b5 weekend
+    where `today` is the same reading this morning.  The lagged exposure is
+    left out because the day before a logged day is often not logged.
+
+    `raw` is the plain difference in means, high days minus low days.  The
+    interval resamples whole logged stretches, not single days, because days
+    within a stretch are not independent.
     """
     w = pd.read_sql(
-        "SELECT date, strain, recovery_score rec, hrv_rmssd_ms hrv, resting_hr rhr, sleep_performance_pct perf, "
+        "SELECT date, strain, recovery_score rec, hrv_rmssd_ms hrv, resting_hr rhr, "
         "(sleep_total_in_bed_ms - sleep_awake_ms) / 3.6e6 sleep_h FROM daily", ro(WHOOP_DB),
         parse_dates=["date"]).set_index("date").asfreq("D")
     out = [k for k, _, _ in OUTCOMES]
     dev = w[out] - w[out].shift(1).rolling(BASELINE_DAYS, min_periods=10).median()
-    d = days.set_index("date").join(w[["strain"]]).join(dev.shift(-1).add_suffix("_next"))
+    d = days.sort_values("date").set_index("date")
+    d["block"] = (d.index.to_series().diff().dt.days.fillna(GAP_DAYS + 1) > GAP_DAYS).cumsum()
+    d["weekend"] = (d.index.day_of_week >= 4).astype(float)        # Friday to Sunday nights
+    d = d.join(w[["strain"]]).join(dev.add_suffix("_today")).join(dev.shift(-1).add_suffix("_next"))
     rng = np.random.default_rng(1)
     rows = []
-    for p, _, _ in PREDICTORS:
+    for key, label, col, rule in EXPOSURES:
+        cut = float(d[col].median()) if rule == "median" else rule
         for o in out:
-            s = d[[p, o + "_next", "strain"]].dropna()
-            if len(s) < 30:
+            s = d[[col, o + "_next", o + "_today", "strain", "weekend", "block"]].dropna()
+            hi = (s[col] >= cut if rule != "median" else s[col] > cut).to_numpy(float)
+            if len(s) < 40 or hi.sum() < 15 or (1 - hi).sum() < 15:
                 continue
-            x, y, z = (s[c].to_numpy(float) for c in s)
-            r, b = partial_slope(x, y, z)
-            boot = [partial_slope(x[i], y[i], z[i])[1] for i in (rng.integers(0, len(s), len(s)) for _ in range(N_BOOT))]
-            lo, hi = np.percentile(boot, [2.5, 97.5])
-            sd = x.std()
-            rows.append({"pred": p, "out": o, "n": len(s), "r": r, "sd": sd, "per_sd": b * sd, "lo": lo * sd, "hi": hi * sd})
+            y = s[o + "_next"].to_numpy(float)
+            X = np.column_stack([hi, s[o + "_today"], s["strain"], s["weekend"]]).astype(float)
+            est = apte(X, y)
+            raw = float(y[hi == 1].mean() - y[hi == 0].mean())
+            blocks = [np.flatnonzero(s.block.to_numpy() == b) for b in s.block.unique()]
+            boot = []
+            for _ in range(N_BOOT):
+                i = np.concatenate([blocks[j] for j in rng.integers(0, len(blocks), len(blocks))])
+                if 3 < X[i, 0].sum() < len(i) - 3:
+                    boot.append(apte(X[i], y[i]))
+            lo, hi_ = np.percentile(boot, [2.5, 97.5])
+            rows.append({"key": key, "label": label, "col": col, "cut": cut, "out": o, "n_high": int(hi.sum()),
+                         "n_low": int((1 - hi).sum()), "blocks": len(blocks), "raw": raw, "apte": est, "lo": lo, "hi": hi_})
     t = pd.DataFrame(rows)
     t["clear"] = (t.lo > 0) | (t.hi < 0)
     return t
@@ -175,25 +209,26 @@ def build() -> tuple[str, dict]:
 
     # Food and the night after
     nt = nights(days)
-    plab = {k: (label, unit) for k, label, unit in PREDICTORS}
-    cells = {(r.pred, r.out): r for r in nt.itertuples()}
+    units = {"kcal": "kcal", "fat_g": "g fat", "carbs_g": "g carbs", "protein_g": "g protein", "alcohol_g": "g alcohol",
+             "caffeine_mg": "mg caffeine", "kcal_after_8pm": "kcal after 8pm"}
     head = "".join(f"<th>{escape(label)}</th>" for _, label, _ in OUTCOMES)
     night_rows = ""
-    for p, label, unit in PREDICTORS:
-        rs = [cells.get((p, o)) for o, _, _ in OUTCOMES]
-        if not any(rs):
+    for key, label, col, rule in EXPOSURES:
+        rs = {r.out: r for r in nt[nt.key == key].itertuples()}
+        if not rs:
             continue
-        r0 = next(r for r in rs if r)
+        r0 = next(iter(rs.values()))
+        means = "last entry after " + hhmm(r0.cut) if col == "last_hour" else \
+                f'{"at least" if rule != "median" else "over"} {r0.cut:,.0f} {units[col]}'
         tds = ""
-        for (o, _, nd), r in zip(OUTCOMES, rs):
-            if r is None:
-                tds += "<td></td>"
-                continue
-            txt = f"{r.per_sd:+.{nd}f} ({r.lo:+.{nd}f} to {r.hi:+.{nd}f})"
-            tds += f'<td class="{"clear" if r.clear else "dim"}">{txt}</td>'
-        night_rows += f'<tr><td>{label}</td><td>{r0.sd:,.0f} {unit}</td><td>{r0.n}</td>{tds}</tr>' if unit != "h" else \
-                      f'<tr><td>{label}</td><td>{r0.sd:.1f} {unit}</td><td>{r0.n}</td>{tds}</tr>'
+        for o, _, nd in OUTCOMES:
+            r = rs.get(o)
+            tds += "<td></td>" if r is None else (
+                f'<td class="{"clear" if r.clear else "dim"}">{r.apte:+.{nd}f} ({r.lo:+.{nd}f} to {r.hi:+.{nd}f})'
+                f'<div class="raw">raw {r.raw:+.{nd}f}</div></td>')
+        night_rows += f"<tr><td>{label}</td><td>{means}</td><td>{r0.n_high} / {r0.n_low}</td>{tds}</tr>"
     n_clear, n_tests = int(nt.clear.sum()), len(nt)
+    n_blocks = int(nt.blocks.max())
 
     # Food and blood draws
     dr = draws()
@@ -243,14 +278,21 @@ def build() -> tuple[str, dict]:
       MacroFactor works its expenditure out from the same logs and weigh-ins.</div>
 
     <h2 class="section-heading">Food and the night after</h2>
-    <div class="table-wrap"><table><thead><tr><th>Eaten that day</th><th>One SD is</th><th>Days</th>{head}</tr></thead>
+    <div class="table-wrap"><table><thead><tr><th>Day type</th><th>Counts as high</th><th>Days high / low</th>{head}</tr></thead>
       <tbody>{night_rows}</tbody></table></div>
-    <div class="note">Each cell is the change in WHOOP's reading for the following night per one standard deviation
-      more of the row, with a 95% interval; cells whose interval excludes zero are in bold.
-      The reading is taken as a deviation from the median of the {BASELINE_DAYS} days before, and that day's strain
-      is held constant. {n_clear} of {n_tests} intervals exclude zero where about {n_tests * 0.05:.0f} would by chance.
-      <br>This is association on the days I chose to log. Energy, fat and carbs move together, so the rows are not
-      separate effects, and a big eating day differs from other days in more ways than food.</div>
+    <div class="note">Each cell is how much WHOOP's reading for the following night differs after a high day compared
+      with a low day, with a 95% interval; cells whose interval excludes zero are in bold. "Raw" underneath is the plain
+      difference in means. {n_clear} of {n_tests} intervals exclude zero where about {n_tests * 0.05:.0f} would by chance.
+      <br>The method is Daza's n-of-1 approach (<a href="https://arxiv.org/abs/1901.03423">Person as Population</a>,
+      <a href="https://arxiv.org/abs/2208.00739">Model-Twin Randomization</a>): treat my days as the population, split
+      each exposure into high and low, and estimate the average effect of a high day from a model of the next reading
+      that also carries this morning's reading, the day's strain and whether it is a weekend. Readings are deviations
+      from the median of the {BASELINE_DAYS} days before. Intervals resample whole logged stretches ({n_blocks} of them),
+      because days inside a stretch are not independent.
+      Caffeine is left out: coffee is rarely in the logs.
+      <br>It is still observational. I chose which days to log, energy, fat and carbs move together so the rows are
+      not separate effects, and anything else that makes a day a big eating day (travel, a party, a long event) is
+      in here too.</div>
 
     <h2 class="section-heading">Food and blood draws</h2>
     <div class="table-wrap"><table><thead><tr><th>Lab</th><th>Intake, {WINDOW_DAYS} days before</th><th>Draws</th><th>r</th></tr></thead>
@@ -279,7 +321,7 @@ AR.barChart('#hours', {{labels: d3.range(24).map(String), values: D.hours, heigh
 </body>
 </html>
 """
-    best = nt[nt.clear].assign(a=lambda t: t.r.abs()).sort_values("a", ascending=False)
+    best = nt[nt.clear & nt.out.isin(["hrv", "rhr", "rec"])].sort_values("key")
     summary = {"start": last.start, "end": last.end, "days_logged": int(last.days_logged),
                "kcal": round(float(last.kcal)), "protein_g": round(float(last.protein_g)),
                "carbs_g": round(float(last.carbs_g)), "fat_g": round(float(last.fat_g)),
@@ -287,7 +329,7 @@ AR.barChart('#hours', {{labels: d3.range(24).map(String), values: D.hours, heigh
                "complete_days": int(len(days)),
                "periods": [{"start": r.start, "kcal": round(r.kcal), "protein_g": round(r.protein_g)} for r in big.itertuples()],
                "nights": {"clear": n_clear, "tests": n_tests,
-                          "top": [{"pred": r.pred, "out": r.out, "n": int(r.n), "per_sd": round(r.per_sd, 2)} for r in best.head(5).itertuples()]},
+                          "clear_effects": [{"day": r.label, "out": r.out, "apte": round(r.apte, 2), "lo": round(r.lo, 2), "hi": round(r.hi, 2)} for r in best.itertuples()]},
                "draws": {"covered": len(dr["covered"]), "strong": dr["strong"], "null_median": dr["null_median"]}}
     return html, summary
 
@@ -298,6 +340,7 @@ PAGE_CSS = """<style>
   .note { max-width: 860px; }
   td.dim { color: var(--muted); }
   td.clear { font-weight: 600; }
+  td .raw { font-weight: 400; font-size: .72rem; color: var(--muted); }
   table { font-size: .82rem; }
 </style>"""
 

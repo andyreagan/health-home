@@ -57,38 +57,57 @@
   }
  ],
  "nights": {
-  "clear": 13,
-  "tests": 45,
-  "top": [
+  "clear": 7,
+  "tests": 28,
+  "clear_effects": [
    {
-    "pred": "kcal_after_8pm",
-    "out": "rhr",
-    "n": 91,
-    "per_sd": 1.1
+    "day": "High-fat day",
+    "out": "hrv",
+    "apte": -6.37,
+    "lo": -8.96,
+    "hi": -4.29
    },
    {
-    "pred": "fat_g",
+    "day": "High-fat day",
+    "out": "rhr",
+    "apte": 2.22,
+    "lo": 1.47,
+    "hi": 2.91
+   },
+   {
+    "day": "High-fat day",
     "out": "rec",
-    "n": 190,
-    "per_sd": -6.14
+    "apte": -12.96,
+    "lo": -19.11,
+    "hi": -8.64
    },
    {
-    "pred": "fat_g",
+    "day": "High-energy day",
     "out": "hrv",
-    "n": 190,
-    "per_sd": -3.15
+    "apte": -5.5,
+    "lo": -7.87,
+    "hi": -2.65
    },
    {
-    "pred": "kcal_after_8pm",
-    "out": "hrv",
-    "n": 91,
-    "per_sd": -2.16
-   },
-   {
-    "pred": "fat_g",
+    "day": "High-energy day",
     "out": "rhr",
-    "n": 190,
-    "per_sd": 0.95
+    "apte": 1.65,
+    "lo": 0.2,
+    "hi": 2.7
+   },
+   {
+    "day": "High-energy day",
+    "out": "rec",
+    "apte": -10.81,
+    "lo": -16.2,
+    "hi": -5.2
+   },
+   {
+    "day": "More energy after 8pm",
+    "out": "rhr",
+    "apte": 1.37,
+    "lo": 0.55,
+    "hi": 2.66
    }
   ]
  },
