@@ -69,17 +69,27 @@ def goals(strava, streams, lifts_db, garmin) -> dict:
     ftp = home.ftp_estimate(strava, streams)
     best = ftp["best"]
     months = sorted(ftp["monthly"].items())[-12:]
+    tr = sorted(yaml.safe_load(home.OTHER_FILE.read_text())["ftp_watts"], key=lambda e: e["date"])
+    kg = weight_lb / LB_PER_KG
     return {
         "weight_lb": r(weight_lb), "weight_date": wt["last"][0],
         "total_1000lb": {"goal_lb": TOTAL_GOAL_LB, "lifts": one_rm,
                          "total_lb": sum(have) if all(have) else None,
                          "note": "Epley estimate from the best set of 10 reps or fewer in 90 days"},
-        "ftp": {"goal_w_per_kg": WKG_GOAL, "goal_w_at_current_weight": r(WKG_GOAL * weight_lb / LB_PER_KG, 0),
-                "est_ftp_w": r(best["ftp"], 0) if best else None,
-                "w_per_kg": r(best["ftp"] / (weight_lb / LB_PER_KG), 2) if best else None,
-                "from": f'{best["date"]} {best["name"]}' if best else None,
-                "monthly_best_ftp_w": {m: round(v) for m, v in months},
-                "note": "95% of best 20-minute power in 90 days, power-meter rides only"},
+        "ftp": {"goal_w_per_kg": WKG_GOAL, "goal_w_at_current_weight": r(WKG_GOAL * kg, 0),
+                "ftp_w": tr[-1]["value"], "w_per_kg": r(tr[-1]["value"] / kg, 2),
+                "set": str(tr[-1]["date"]), "source": tr[-1]["source"],
+                "days_since_set": (TODAY - date.fromisoformat(str(tr[-1]["date"]))).days,
+                "history": [(str(e["date"]), e["value"]) for e in tr[-8:]],
+                "note": "TrainerRoad's FTP is the number the goal is measured by; entered by hand in "
+                        "12-health-other/other_data.yaml, so it can lag the app",
+                "cross_check_20min": {
+                    "est_ftp_w": r(best["ftp"], 0) if best else None,
+                    "w_per_kg": r(best["ftp"] / kg, 2) if best else None,
+                    "from": f'{best["date"]} {best["name"]}' if best else None,
+                    "monthly_best_w": {m: round(v) for m, v in months},
+                    "note": "95% of best 20-minute power in 90 days, power-meter rides only; a floor, since "
+                            "few rides hold a 20-minute maximal effort"}},
     }
 
 
