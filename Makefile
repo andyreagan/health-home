@@ -34,3 +34,8 @@ models.html: generate_models.py nutrition_windows.py shell.py correlations.html 
 .PHONY: clean
 clean:
 	rm -f index.html projections.html nutrition.html nutrition.json correlations.html models.html
+
+# Facts for the weekly coach (git-ignored; the plan itself lives in ~/brain/coach.org).
+.PHONY: coach
+coach: nutrition.html
+	$(PYTHON) coach.py

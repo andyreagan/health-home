@@ -74,3 +74,14 @@ repo.
 - No nutrition source.
 
 Rebuilt and pushed every night by `~/projects/maintain/update-health-data.sh`.
+
+## Coach
+
+`make coach` runs `coach.py`, which writes `coach_digest.json` (git-ignored): where the
+goals stand (1,000 lb total, 4 W/kg), the next lifting session, WHOOP Healthspan
+inputs against their targets, recovery, recent training, labs, the nutrition
+findings, what the bike commute has taken by bike and direction, and the NWS
+forecast at commute hours. It is facts only. The weekly plan is written from it
+by the `weekly-coach` job in `~/brain/scheduled.org` (Sunday 17:30), which also
+reads the calendars and `~/brain/coach.org` (goals, constraints, past plans),
+appends the plan there and emails it. Nothing about the plan is published.
