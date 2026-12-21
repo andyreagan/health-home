@@ -75,30 +75,35 @@ def age_on(d: str) -> float:
 
 
 def data() -> dict:
-    strava, streams, lifts = (build.ro(p) for p in (build.STRAVA_DB, build.STREAMS_DB, build.STRENGTH_DB))
+    strava, streams, lifts, garmin = (build.ro(p) for p in (build.STRAVA_DB, build.STREAMS_DB, build.STRENGTH_DB, build.GARMIN_DB))
     other = yaml.safe_load(build.OTHER_FILE.read_text())
     today = date.today().isoformat()
-    run, ftp, st = build.running(strava), build.ftp_estimate(strava, streams), build.strength(lifts)
+    run, st = build.running(strava), build.strength(lifts)
+    efforts = build.power_bests(strava, streams)
 
     fives = [r for r in other["races"] if r["sport"] == "run" and r["category"] == "5k"]
-    recent = [r["time_seconds"] for r in fives if r["date"] >= build.ago(build.CURRENT_DAYS)]
-    five_k = min(recent + ([run["best"]["eq5k"]] if run["best"] else []))
-    vo2_lab = [(e["date"], e.get("value_15s", e["value"])) for e in other["vo2max"]]
+    best = build.best_5k(run, other)
+    five_k = best["seconds"]
+    # "now" is the highest-ranked current source of each metric; the history
+    # dots are the first-ranked source's own record (TrainerRoad, lab tests).
+    ftp = build.ftp_metric(other, efforts)
+    vo2 = build.vo2max_metric(other, efforts, best, run["monthly"],
+                              build.kg_lookup(build.weight(garmin, st["bodyweight"])))
+    src = lambda m: f'{m["win"]["label"]}, {m["win"]["date"]}: {m["win"]["detail"]}'  # noqa: E731
+    hist = lambda m: [[round(age_on(d), 2), v] for d, v in m["ranked"][0]["series"]]  # noqa: E731
     dl = st["Deadlift"]
     bw = st["bodyweight"][-1][1]
     month = lambda m: [[round(age_on(k + "-15"), 2), round(v, 1)] for k, v in sorted(m.items())]  # noqa: E731
     return {
         "age": round(age_on(today), 2), "generated": today, "aerobic": AEROBIC, "strength": STRENGTH,
         "metrics": [
-            {"id": "vo2", "name": "VO₂max", "unit": "ml/kg/min", "curve": "aerobic", "now": vo2_lab[-1][1],
-             "source": f"Lab test, {vo2_lab[-1][0]}, 15-second average",
-             "history": [[round(age_on(d), 2), v] for d, v in vo2_lab],
+            {"id": "vo2", "name": "VO₂max", "unit": "ml/kg/min", "curve": "aerobic", "now": round(vo2["win"]["value"], 1),
+             "source": src(vo2), "history": hist(vo2),
              "target": 18, "target_age": 90,
              "target_note": "Shephard 2009 puts the level below which men are likely to lose independence at "
                             "about 18 ml/kg/min (15 for women)."},
-            {"id": "ftp", "name": "FTP", "unit": "W", "curve": "aerobic", "now": round(ftp["best"]["ftp"]),
-             "source": f'95% of best 20-minute power in the last {build.CURRENT_DAYS} days ({ftp["best"]["date"]})',
-             "history": [[round(age_on(e["date"]), 2), e["value"]] for e in other["ftp_watts"]],
+            {"id": "ftp", "name": "FTP", "unit": "W", "curve": "aerobic", "now": round(ftp["win"]["value"]),
+             "source": src(ftp), "history": hist(ftp),
              "target": 100, "target_age": 90, "target_note": "A placeholder."},
             {"id": "5k", "name": "5k", "unit": "", "curve": "vdot", "now": round(five_k), "lower_is_better": True,
              "source": "Best 5k race or equivalent in the last 90 days",

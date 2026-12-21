@@ -49,11 +49,17 @@ the page prints those docstrings under "How the estimates are made".
 
 - **5k**: fastest Riegel-equivalent 5k from outdoor runs of 3-22 km in the
   last 90 days, or a 5k race time from that window if faster.
-- **FTP**: 95% of best 20-minute power in the last 90 days (no e-bike rides).
-  The TrainerRoad FTP history is shown next to it.
+- **FTP** and **VO2max** are each one metric with several sources.
+  `SOURCE_RANK` in `build.py` lists the sources of each metric in order of
+  trust, and `SOURCES` says for how many days a source's observation counts
+  as current. The value shown is from the first-ranked source with a current
+  observation; the card lists what every source says.
+  - FTP: 1. TrainerRoad (hand-entered in `other_data.yaml`, 90 days),
+    2. 95% of best 20-minute power in the last 90 days (no e-bike rides).
+  - VO2max: 1. lab test (365 days), 2. ACSM cycling equation on the best
+    5-minute power in 90 days, 3. Daniels VDOT of the estimated 5k.
 - **1RM**: best Epley estimate from a set of 10 reps or fewer in the last 90
   days.
-- **VO2max**: lab tests, plus Daniels VDOT of the estimated 5k.
 
 ## Projections
 

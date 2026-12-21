@@ -17,6 +17,7 @@ Sources (all under ~/projects/2026):
 How each estimate is made is written next to the function that makes it, and
 repeated on the page under "How the estimates are made".
 """
+import bisect
 import json
 import math
 import sqlite3
@@ -151,9 +152,9 @@ def best_avg_power(time_s: list, watts: list, window: int = 1200) -> float | Non
     return best / window
 
 
-def ftp_estimate(strava, streams) -> dict:
-    """Estimated FTP: 95% of the best 20-minute power in the last 90 days,
-    from rides recorded with a power meter (e-bike rides are left out)."""
+def power_bests(strava, streams) -> list[dict]:
+    """Best 5- and 20-minute power of every ride recorded with a power meter
+    in the last three years (e-bike rides are left out)."""
     marks = ",".join("?" * len(RIDE_TYPES))
     rides = {aid: (d, name) for aid, d, name in strava.execute(
         f"SELECT id, date(start_date_local), name FROM activities WHERE sport_type IN ({marks}) "
@@ -165,16 +166,129 @@ def ftp_estimate(strava, streams) -> dict:
         if aid not in rides:
             continue
         s = json.loads(zlib.decompress(blob))
-        p20 = best_avg_power(s["time"], s["watts"])
-        if p20:
-            efforts.append({"id": aid, "date": rides[aid][0], "name": rides[aid][1],
-                            "p20": p20, "ftp": 0.95 * p20})
-    recent = [e for e in efforts if e["date"] >= ago(CURRENT_DAYS)]
-    monthly: dict[str, float] = {}
-    for e in efforts:
-        m = e["date"][:7]
-        monthly[m] = max(monthly.get(m, 0), e["ftp"])
-    return {"best": max(recent, key=lambda e: e["ftp"]) if recent else None, "monthly": monthly}
+        p5, p20 = best_avg_power(s["time"], s["watts"], 300), best_avg_power(s["time"], s["watts"])
+        if p5:
+            efforts.append({"id": aid, "date": rides[aid][0], "name": rides[aid][1], "p5": p5, "p20": p20})
+    return efforts
+
+
+# ── Metrics with more than one source ──────────────────────────────────────
+# FTP is one metric and VO2max is one metric, whatever produced the number.
+# Each has several sources, and SOURCE_RANK says which one wins: the value
+# shown is from the first source in the list that has a current observation.
+# SOURCES gives each source's label and for how many days one of its
+# observations counts as current.  A source that is not ranked for its
+# metric is an error, not a silent extra.
+SOURCE_RANK = {
+    "ftp": ["trainerroad", "power_20min"],
+    "vo2max": ["lab", "bike_5min", "run_5k"],
+}
+SOURCES = {
+    "trainerroad": ("TrainerRoad", 90),
+    "power_20min": ("20-minute power", CURRENT_DAYS),
+    "lab": ("Lab test", 365),
+    "bike_5min": ("5-minute bike power", CURRENT_DAYS),
+    "run_5k": ("5k time", CURRENT_DAYS),
+}
+
+
+def pick(metric: str, by_source: dict) -> dict:
+    """Rank a metric's sources.  `by_source` maps source -> {"obs": the
+    newest or best observation as {"date", "value", "detail"} or None,
+    "series": [(date, value)]}.  Returns the winning observation plus every
+    source in rank order, each marked current or not."""
+    rank = SOURCE_RANK[metric]
+    if set(by_source) != set(rank):
+        raise ValueError(f"{metric}: sources {sorted(by_source)} do not match SOURCE_RANK {rank}")
+    ranked = []
+    for i, src in enumerate(rank, 1):
+        label, days = SOURCES[src]
+        obs = by_source[src]["obs"]
+        ranked.append({"rank": i, "source": src, "label": label, "valid_days": days,
+                       "current": bool(obs) and obs["date"] >= ago(days),
+                       "series": by_source[src]["series"], **(obs or {"date": None, "value": None, "detail": ""})})
+    win = next((x for x in ranked if x["current"]), None)
+    return {"metric": metric, "win": win, "ranked": ranked}
+
+
+def _monthly_max(pairs) -> list[tuple[str, float]]:
+    m: dict[str, float] = {}
+    for d, v in pairs:
+        m[d[:7]] = max(m.get(d[:7], 0), v)
+    return monthly_series(m)
+
+
+def ftp_metric(other: dict, efforts: list[dict]) -> dict:
+    """FTP: TrainerRoad's number (AI FTP Detection or a ramp test, entered by
+    hand in other_data.yaml) when one was set in the last 90 days.  Otherwise
+    95% of the best 20-minute power in the last 90 days from rides with a power
+    meter, which is a floor: few rides hold a 20-minute maximal effort."""
+    tr = sorted(other["ftp_watts"], key=lambda e: e["date"])
+    p20 = [dict(e, ftp=0.95 * e["p20"]) for e in efforts if e["p20"]]
+    recent = [e for e in p20 if e["date"] >= ago(CURRENT_DAYS)]
+    best = max(recent, key=lambda e: e["ftp"]) if recent else None
+    return pick("ftp", {
+        "trainerroad": {
+            "obs": {"date": tr[-1]["date"], "value": tr[-1]["value"],
+                    "detail": tr[-1]["source"].replace("TrainerRoad - ", "")},
+            "series": [(e["date"], e["value"]) for e in tr]},
+        "power_20min": {
+            "obs": best and {"date": best["date"], "value": best["ftp"], "id": best["id"],
+                             "detail": f'95% of {best["p20"]:.0f} W for 20 min'},
+            "series": _monthly_max((e["date"], e["ftp"]) for e in p20)},
+    })
+
+
+def vo2_from_power(watts: float, kg: float) -> float:
+    """ACSM cycling equation: VO2 (ml/kg/min) = 10.8 * W/kg + 7."""
+    return 10.8 * watts / kg + 7
+
+
+def vo2max_metric(other: dict, efforts: list[dict], five_k: dict, run_monthly: dict, kg_on) -> dict:
+    """VO2max: a lab test when there is one from the last 365 days.  Otherwise
+    the ACSM cycling equation (10.8 x W/kg + 7) applied to the best 5-minute
+    power in the last 90 days at the body weight of that day, and after that
+    Daniels and Gilbert's VDOT of the estimated 5k.  Lab values are the
+    15-second average where the test reports one."""
+    lab = sorted(other["vo2max"], key=lambda e: e["date"])
+    bike = [dict(e, vo2=vo2_from_power(e["p5"], kg_on(e["date"]))) for e in efforts]
+    recent = [e for e in bike if e["date"] >= ago(CURRENT_DAYS)]
+    best = max(recent, key=lambda e: e["vo2"]) if recent else None
+    return pick("vo2max", {
+        "lab": {
+            "obs": {"date": lab[-1]["date"], "value": lab[-1].get("value_15s", lab[-1]["value"]),
+                    "detail": lab[-1]["source"] + (", 15-second average" if "value_15s" in lab[-1] else "")},
+            "series": [(e["date"], e.get("value_15s", e["value"])) for e in lab]},
+        "bike_5min": {
+            "obs": best and {"date": best["date"], "value": best["vo2"], "id": best["id"],
+                             "detail": f'{best["p5"]:.0f} W for 5 min at {kg_on(best["date"]):.1f} kg'},
+            "series": _monthly_max((e["date"], e["vo2"]) for e in bike)},
+        "run_5k": {
+            "obs": five_k and {"date": five_k["date"], "value": vdot(5000, five_k["seconds"]),
+                               "detail": f'VDOT of a {mmss(five_k["seconds"])} 5k'},
+            "series": [(f"{m}-01", vdot(5000, t)) for m, t in sorted(run_monthly.items())]},
+    })
+
+
+def best_5k(run: dict, other: dict) -> dict | None:
+    """The current 5k: a 5k race in the last 90 days if it is at least as fast
+    as the best Riegel equivalent, else that equivalent.  A race is a measured
+    5k and beats an estimate from the same day's GPS track, which usually
+    comes up short of 5.00 km.  Race times are also folded into
+    run["monthly"]."""
+    races = [r for r in other["races"] if r["sport"] == "run" and r["category"] == "5k"]
+    for r in races:
+        m = r["date"][:7]
+        if m in run["monthly"]:
+            run["monthly"][m] = min(run["monthly"][m], r["time_seconds"])
+    recent = [r for r in races if r["date"] >= ago(CURRENT_DAYS)]
+    race = min(recent, key=lambda r: r["time_seconds"]) if recent else None
+    b = run["best"]
+    if race and (not b or race["time_seconds"] <= b["eq5k"]):
+        return {"seconds": race["time_seconds"], "date": race["date"], "race": race}
+    if b:
+        return {"seconds": b["eq5k"], "date": b["date"], "run": b}
+    return None
 
 
 # ── Strength ───────────────────────────────────────────────────────────────
@@ -233,7 +347,19 @@ def weight(garmin, lifts_bw: list) -> dict:
     for d, lb in lifts_bw:
         pts.setdefault(d, (lb, "StrongLifts"))
     series = sorted((d, v, src) for d, (v, src) in pts.items())
-    return {"last": series[-1], "series": [(d, v) for d, v, _ in series if d >= ago(365 * 4)]}
+    return {"last": series[-1], "all": [(d, v) for d, v, _ in series],
+            "series": [(d, v) for d, v, _ in series if d >= ago(365 * 4)]}
+
+
+def kg_lookup(wt: dict):
+    """Body weight in kg on a date: the last weigh-in on or before it (the
+    first one on record for dates before that)."""
+    days = [d for d, _ in wt["all"]]
+
+    def kg_on(day: str) -> float:
+        i = bisect.bisect_right(days, day)
+        return wt["all"][max(i - 1, 0)][1] / LB_PER_KG
+    return kg_on
 
 
 # ── Labs ───────────────────────────────────────────────────────────────────
@@ -318,6 +444,25 @@ def monthly_series(m: dict) -> list[tuple[str, float]]:
     return [(f"{k}-01", v) for k, v in sorted(m.items())]
 
 
+def metric_card(title: str, unit: str, m: dict, nd: int = 0, extra: str = "") -> tuple[str, str, str]:
+    """One card for a ranked metric: the winning value, where it came from,
+    and what every source in the ranking says.  Returns (card, value, label)."""
+    def obs(x):
+        if x["value"] is None:
+            return f'{x["rank"]}. {escape(x["label"])}: none'
+        when = nice_date(x["date"])
+        when = activity_link(x["id"], when) if x.get("id") else when
+        old = "" if x["current"] else f', older than {x["valid_days"]} days'
+        return f'{x["rank"]}. {escape(x["label"])}: {x["value"]:.{nd}f} ({when}{old})'
+    ranking = "Sources by rank: " + "; ".join(obs(x) for x in m["ranked"]) + "."
+    w = m["win"]
+    if not w:
+        return card(title, "–", unit, f"No source has a current value. {ranking}"), "–", "no current source"
+    val = f'{w["value"]:.{nd}f}'
+    sub = f'{escape(w["label"])}, {nice_date(w["date"])}: {escape(w["detail"])}. {extra}{ranking}'
+    return card(title, val, unit, sub, w["series"], dots=len(w["series"]) < 80), val, w["label"]
+
+
 STATUS_BADGE = {"optimal": ("good", "optimal"), "normal": ("warn", "in range"),
                 "out_of_range": ("bad", "out of range"), "unknown": ("", "")}
 
@@ -327,7 +472,7 @@ def build() -> str:
     other = yaml.safe_load(OTHER_FILE.read_text())
 
     run = running(strava)
-    ftp_est = ftp_estimate(strava, streams)
+    efforts = power_bests(strava, streams)
     lifts = strength(lifts_db)
     wt = weight(garmin, lifts["bodyweight"])
     lab = labs()
@@ -347,68 +492,37 @@ def build() -> str:
     races = [dict(r, race=r["name"]) for r in all_races if r["sport"] == "run" and r["category"] == "5k"]
     last_race = races[-1]
     race_txt = f'Last 5k race: {mmss(last_race["time_seconds"])}, {nice_date(last_race["date"])} ({escape(last_race["race"])}).'
-    # A 5k race in the window is a measured 5k: it beats an estimate from the
-    # same day's GPS track, which usually comes up short of 5.00 km.
-    recent_races = [r for r in races if r["date"] >= ago(CURRENT_DAYS)]
-    race_best = min(recent_races, key=lambda r: r["time_seconds"]) if recent_races else None
-    for r in races:
-        m = r["date"][:7]
-        if m in run["monthly"]:
-            run["monthly"][m] = min(run["monthly"][m], r["time_seconds"])
-    if race_best and (not run["best"] or race_best["time_seconds"] <= run["best"]["eq5k"]):
-        five_k = race_best["time_seconds"]
+    best = best_5k(run, other)
+    if best and "race" in best:
+        race_best = dict(best["race"], race=best["race"]["name"])
         endurance.append(card(
-            "Estimated 5k", mmss(five_k), "",
+            "Estimated 5k", mmss(best["seconds"]), "",
             f'Raced: {escape(race_best["race"])}, {nice_date(race_best["date"])}. '
             f'No run in the last {CURRENT_DAYS} days projects faster.',
             monthly_series(run["monthly"]), fmt="time"))
-        kpis.append(kpi("Est. 5k", mmss(five_k), f'raced {nice_date(race_best["date"])}'))
-    elif run["best"]:
-        b = run["best"]
-        five_k = b["eq5k"]
+        kpis.append(kpi("Est. 5k", mmss(best["seconds"]), f'raced {nice_date(race_best["date"])}'))
+    elif best:
+        b = best["run"]
         endurance.append(card(
-            "Estimated 5k", mmss(five_k), "",
+            "Estimated 5k", mmss(best["seconds"]), "",
             f'From {activity_link(b["id"], "%.1f km on %s" % (b["km"], nice_date(b["date"])))}, '
             f'best Riegel equivalent in {CURRENT_DAYS} days. {race_txt}',
             monthly_series(run["monthly"]), fmt="time"))
-        kpis.append(kpi("Est. 5k", mmss(five_k), f'{CURRENT_DAYS}-day best equivalent'))
+        kpis.append(kpi("Est. 5k", mmss(best["seconds"]), f'{CURRENT_DAYS}-day best equivalent'))
     else:
-        five_k = None
         endurance.append(card("Estimated 5k", "–", "", f"No outdoor runs in {CURRENT_DAYS} days. {race_txt}",
                               monthly_series(run["monthly"]), fmt="time"))
 
-    ftp_hist = sorted(other["ftp_watts"], key=lambda e: e["date"])
-    ftp_last = ftp_hist[-1]
-    if ftp_est["best"]:
-        e = ftp_est["best"]
-        endurance.append(card(
-            "Estimated FTP", f'{e["ftp"]:.0f}', "W",
-            f'{e["ftp"] / weight_kg:.2f} W/kg. 95% of {e["p20"]:.0f} W for 20 min on '
-            f'{activity_link(e["id"], nice_date(e["date"]))}, best in {CURRENT_DAYS} days.',
-            monthly_series(ftp_est["monthly"])))
-        kpis.append(kpi("Est. FTP", f'{e["ftp"]:.0f} W', f'{e["ftp"] / weight_kg:.2f} W/kg'))
-    else:
-        endurance.append(card("Estimated FTP", "–", "W", f"No rides with power in {CURRENT_DAYS} days.",
-                              monthly_series(ftp_est["monthly"])))
-    endurance.append(card(
-        "FTP, TrainerRoad", str(ftp_last["value"]), "W",
-        f'Set {nice_date(ftp_last["date"])} ({escape(ftp_last["source"].replace("TrainerRoad - ", ""))}). '
-        f'{len(ftp_hist)} values since {ftp_hist[0]["date"][:4]}.',
-        [(e["date"], e["value"]) for e in ftp_hist], dots=True))
+    ftp = ftp_metric(other, efforts)
+    wkg = f'{ftp["win"]["value"] / weight_kg:.2f} W/kg' if ftp["win"] else ""
+    c, val, label = metric_card("FTP", "W", ftp, extra=f"{wkg}. " if wkg else "")
+    endurance.append(c)
+    kpis.append(kpi("FTP", f"{val} W", f"{wkg}, {label}" if wkg else label))
 
-    vo2 = sorted(other["vo2max"], key=lambda e: e["date"])
-    v = vo2[-1]
-    vo2_val = v.get("value_15s", v["value"])
-    peak = f' 5-second peak {v["value"]}.' if "value_15s" in v else ""
-    endurance.append(card(
-        "VO₂max, lab", f"{vo2_val}", "ml/kg/min",
-        f'Treadmill test, {nice_date(v["date"])[:3]} {v["date"][:4]}, 15-second average.{peak} {len(vo2)} tests.',
-        [(e["date"], e.get("value_15s", e["value"])) for e in vo2], dots=True))
-    kpis.append(kpi("VO₂max", f"{vo2_val}", f'lab, {v["date"][:4]}'))
-    vdot_series = [(f"{m}-01", vdot(5000, t)) for m, t in sorted(run["monthly"].items())]
-    if five_k:
-        endurance.append(card("VO₂max, from 5k", f"{vdot(5000, five_k):.1f}", "ml/kg/min",
-                              "Daniels VDOT of the estimated 5k above.", vdot_series))
+    vo2 = vo2max_metric(other, efforts, best, run["monthly"], kg_lookup(wt))
+    c, val, label = metric_card("VO₂max", "ml/kg/min", vo2, nd=1)
+    endurance.append(c)
+    kpis.append(kpi("VO₂max", val, label))
 
     run_wk = weekly(strava, ("Run", "VirtualRun"), "distance_m / 1609.344")
     ride_wk = weekly(strava, ALL_RIDE_TYPES, "moving_time_s / 3600.0")
@@ -549,9 +663,8 @@ def build() -> str:
         f"<tr><td>{link(u, n) if u else escape(n)}</td><td>{escape(w)}</td><td>{d}</td></tr>" for n, u, w, d in sources)
 
     methods = "".join(f"<li><b>{escape(t)}.</b> {escape(' '.join(f.__doc__.split(':', 1)[1].split()).capitalize()[:1] + ' '.join(f.__doc__.split(':', 1)[1].split())[1:])}</li>" for t, f in [
-        ("Estimated 5k", running), ("Estimated FTP", ftp_estimate), ("Estimated 1RM", strength)])
-    methods += ("<li><b>VO₂max from 5k.</b> Daniels and Gilbert's VDOT formula applied to the estimated 5k.</li>"
-                "<li><b>Lab status.</b> Same reference ranges as the bloodwork pages: optimal, in range, or out of range.</li>")
+        ("Estimated 5k", running), ("FTP", ftp_metric), ("VO₂max", vo2max_metric), ("Estimated 1RM", strength)])
+    methods += ("<li><b>Lab status.</b> Same reference ranges as the bloodwork pages: optimal, in range, or out of range.</li>")
 
     body_html = (
         f'<div class="kpi-strip">{"".join(kpis)}</div>'
