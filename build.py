@@ -81,7 +81,8 @@ def riegel_5k(distance_m: float, seconds: float) -> float:
 
 
 def vdot(distance_m: float, seconds: float) -> float:
-    """Daniels & Gilbert VO2max estimate from a race performance."""
+    """Daniels & Gilbert VO2max estimate from a race performance (Oxygen
+    Power, 1979)."""
     t = seconds / 60
     v = distance_m / t
     vo2 = -4.60 + 0.182258 * v + 0.000104 * v * v
@@ -95,7 +96,8 @@ def running(strava) -> dict:
     tagged as a race).  The estimate is the fastest equivalent in the last
     90 days, or a 5k race time from those 90 days if that is faster.  Most
     runs are not all-out, so this is a floor on fitness, and a net-downhill
-    run flatters it."""
+    run flatters it.  Formula: Riegel PS. Athletic records and human
+    endurance. American Scientist 1981;69(3):285-290."""
     runs = []
     for aid, d, name, dist, moving, elapsed, wtype in strava.execute(
         "SELECT id, date(start_date_local), name, distance_m, moving_time_s, "
@@ -222,7 +224,9 @@ def ftp_metric(other: dict, efforts: list[dict]) -> dict:
     """FTP: TrainerRoad's number (AI FTP Detection or a ramp test, entered by
     hand in other_data.yaml) when one was set in the last 90 days.  Otherwise
     95% of the best 20-minute power in the last 90 days from rides with a power
-    meter, which is a floor: few rides hold a 20-minute maximal effort."""
+    meter, which is a floor: few rides hold a 20-minute maximal effort.  The
+    95% rule: Allen H, Coggan A. Training and Racing with a Power Meter, 2nd
+    ed. VeloPress, 2010."""
     tr = sorted(other["ftp_watts"], key=lambda e: e["date"])
     p20 = [dict(e, ftp=0.95 * e["p20"]) for e in efforts if e["p20"]]
     recent = [e for e in p20 if e["date"] >= ago(CURRENT_DAYS)]
@@ -240,7 +244,9 @@ def ftp_metric(other: dict, efforts: list[dict]) -> dict:
 
 
 def vo2_from_power(watts: float, kg: float) -> float:
-    """ACSM cycling equation: VO2 (ml/kg/min) = 10.8 * W/kg + 7."""
+    """ACSM cycling equation: VO2 (ml/kg/min) = 10.8 * W/kg + 7 (1.8 x work
+    rate in kg m/min / body mass + 7, with 1 W = 6.12 kg m/min, rounded as
+    the guidelines do)."""
     return 10.8 * watts / kg + 7
 
 
@@ -249,7 +255,13 @@ def vo2max_metric(other: dict, efforts: list[dict], five_k: dict, run_monthly: d
     the ACSM cycling equation (10.8 x W/kg + 7) applied to the best 5-minute
     power in the last 90 days at the body weight of that day, and after that
     Daniels and Gilbert's VDOT of the estimated 5k.  Lab values are the
-    15-second average where the test reports one."""
+    15-second average where the test reports one.  A 5-minute best includes
+    some anaerobic work, so the cycling estimate can read high.  Cycling
+    equation: American College of Sports Medicine. ACSM's Guidelines for
+    Exercise Testing and Prescription, 11th ed. Wolters Kluwer, 2021
+    (metabolic equations, leg cycling: VO2 = 1.8 x work rate in kg m/min /
+    body mass + 7).  VDOT: Daniels J, Gilbert J. Oxygen Power: Performance
+    Tables for Distance Runners. Tempe, AZ, 1979."""
     lab = sorted(other["vo2max"], key=lambda e: e["date"])
     bike = [dict(e, vo2=vo2_from_power(e["p5"], kg_on(e["date"]))) for e in efforts]
     recent = [e for e in bike if e["date"] >= ago(CURRENT_DAYS)]
@@ -295,7 +307,8 @@ def best_5k(run: dict, other: dict) -> dict | None:
 def strength(con) -> dict:
     """Current 1RM: best Epley estimate (weight * (1 + reps / 30); the weight
     itself for a single) from any set of 10 reps or fewer in the last 90
-    days."""
+    days.  Formula: Epley B. Poundage Chart. Boyd Epley Workout. Lincoln, NE:
+    Body Enterprises, 1985."""
     out = {}
     for lift in LIFTS:
         rows = con.execute(

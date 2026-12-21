@@ -58,6 +58,11 @@ the page prints those docstrings under "How the estimates are made".
     2. 95% of best 20-minute power in the last 90 days (no e-bike rides).
   - VO2max: 1. lab test (365 days), 2. ACSM cycling equation on the best
     5-minute power in 90 days, 3. Daniels VDOT of the estimated 5k.
+
+The references for each formula (Riegel 1981, Allen and Coggan 2010, the
+ACSM guidelines, Daniels and Gilbert 1979, Epley 1985) are in the docstring
+of the function that uses it and are printed on the page under "How the
+estimates are made".
 - **1RM**: best Epley estimate from a set of 10 reps or fewer in the last 90
   days.
 
